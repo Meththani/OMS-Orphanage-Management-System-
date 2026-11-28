@@ -53,7 +53,7 @@ exports.getMovements = async (req, res) => {
 // Record a new stock receipt (GRN) — adds qty to the item
 exports.createReceipt = async (req, res) => {
   try {
-    const { itemId, quantity, supplier, date } = req.body;
+    const { itemId, quantity, unit, supplier, date } = req.body;
     if (!itemId || !quantity || quantity < 1) {
       return res.status(400).json({ status: 'fail', message: 'itemId and quantity are required.' });
     }
@@ -66,12 +66,14 @@ exports.createReceipt = async (req, res) => {
     await item.save();
 
     const referenceNumber = await generateRefNumber('receipt');
+    const recordedUnit = unit && String(unit).trim() ? String(unit).trim() : item.unit;
 
     const movement = await StockMovement.create({
       referenceNumber,
       type: 'receipt',
       itemId,
       quantity: Number(quantity),
+      unit: recordedUnit,
       supplier: supplier || '',
       date: date ? new Date(date) : new Date(),
       recordedBy: req.user._id,
@@ -90,7 +92,7 @@ exports.createReceipt = async (req, res) => {
 // Record a stock issue — deducts qty from the item
 exports.createIssue = async (req, res) => {
   try {
-    const { itemId, quantity, issuedTo, purpose, date } = req.body;
+    const { itemId, quantity, unit, issuedTo, purpose, date } = req.body;
     if (!itemId || !quantity || quantity < 1) {
       return res.status(400).json({ status: 'fail', message: 'itemId and quantity are required.' });
     }
@@ -110,12 +112,14 @@ exports.createIssue = async (req, res) => {
     await item.save();
 
     const referenceNumber = await generateRefNumber('issue');
+    const recordedUnit = unit && String(unit).trim() ? String(unit).trim() : item.unit;
 
     const movement = await StockMovement.create({
       referenceNumber,
       type: 'issue',
       itemId,
       quantity: Number(quantity),
+      unit: recordedUnit,
       issuedTo: issuedTo || '',
       purpose: purpose || '',
       date: date ? new Date(date) : new Date(),

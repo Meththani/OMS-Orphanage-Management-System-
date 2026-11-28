@@ -12,20 +12,20 @@ const { protect, restrictTo } = require('../middleware/auth');
 
 const router = express.Router();
 
-router.use(protect, restrictTo('accountant', 'admin'));
+router.use(protect);
 
-router.get('/summary', getFinancialSummary);
+router.get('/summary', restrictTo('accountant', 'admin'), getFinancialSummary);
 
 router.route('/bank-accounts')
-  .get(getBankAccounts)
-  .post(createBankAccount);
+  .get(restrictTo('accountant', 'admin'), getBankAccounts)
+  .post(restrictTo('accountant', 'admin'), createBankAccount);
 
 router.route('/income')
-  .get(getAllIncome)
-  .post(recordIncome);
+  .get(restrictTo('accountant', 'admin'), getAllIncome)
+  .post(restrictTo('accountant', 'admin'), recordIncome);
 
 router.route('/expenses')
-  .get(getAllExpenses)
-  .post(recordExpense);
+  .get(restrictTo('accountant', 'admin', 'staff'), getAllExpenses)
+  .post(restrictTo('accountant', 'admin', 'staff'), recordExpense);
 
 module.exports = router;

@@ -16,10 +16,14 @@ exports.login = async (req, res) => {
   try {
     const { username, password } = req.body;
     if (!username || !password) {
-      return res.status(400).json({ status: 'fail', message: 'Username and password are required.' });
+      return res.status(400).json({ status: 'fail', message: 'Email/Username and password are required.' });
     }
 
-    const user = await User.findOne({ username }).select('+password');
+    // Support login by email OR username
+    const isEmail = username.includes('@');
+    const user = isEmail
+      ? await User.findOne({ email: username.toLowerCase().trim() }).select('+password')
+      : await User.findOne({ username: username.toLowerCase().trim() }).select('+password');
     if (!user) {
       return res.status(401).json({ status: 'fail', message: 'Incorrect username or password.' });
     }
@@ -53,7 +57,7 @@ exports.login = async (req, res) => {
     res.status(200).json({
       status: 'success',
       token,
-      user: { id: user._id, name: user.name, role: user.role, username: user.username },
+      user: { id: user._id, name: user.name, role: user.role, username: user.username, email: user.email },
     });
   } catch (err) {
     res.status(500).json({ status: 'error', message: err.message });
@@ -63,7 +67,7 @@ exports.login = async (req, res) => {
 // POST /api/auth/register — admin only (enforced in authRoutes.js)
 exports.register = async (req, res) => {
   try {
-    const { name, DOB, username, password, role, contactDetails, nic, jobRole, department } = req.body;
+    const { name, DOB, username, email, password, role, contactDetails, nic, jobRole, department } = req.body;
 
     if (!['admin', 'staff', 'accountant', 'donor'].includes(role)) {
       return res.status(400).json({ status: 'fail', message: 'Invalid role.' });
@@ -91,10 +95,19 @@ exports.register = async (req, res) => {
       }
     }
 
+    // Check if email already exists (if provided)
+    if (email && email.trim()) {
+      const existingEmail = await User.findOne({ email: email.toLowerCase().trim() });
+      if (existingEmail) {
+        return res.status(409).json({ status: 'fail', message: 'An account with this email already exists.' });
+      }
+    }
+
     const newUser = await User.create({
       name,
       DOB,
       username: lowerUsername,
+      email: email ? email.toLowerCase().trim() : undefined,
       password,
       role,
       contactDetails,
@@ -105,7 +118,7 @@ exports.register = async (req, res) => {
 
     res.status(201).json({
       status: 'success',
-      data: { id: newUser._id, name: newUser.name, role: newUser.role, username: newUser.username },
+      data: { id: newUser._id, name: newUser.name, role: newUser.role, username: newUser.username, email: newUser.email },
     });
   } catch (err) {
     res.status(500).json({ status: 'error', message: err.message });

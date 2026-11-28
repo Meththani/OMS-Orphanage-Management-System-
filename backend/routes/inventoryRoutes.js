@@ -15,6 +15,6 @@ router.route('/')
   .post(createInventoryItem);
 
 router.route('/:id')
-  .patch(updateInventoryItem);
+  .patch(restrictTo('admin'), updateInventoryItem);
 
 module.exports = router;

@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, Fragment } from 'react';
 import { api } from '../api/apiClient';
 import { useLanguage } from '../context/LanguageContext';
 import { colors, cardStyle, buttonPrimary, buttonSecondary, inputStyle } from '../styles';
 import { RefreshCw, Printer, FileSpreadsheet } from 'lucide-react';
 import { exportFinancialStatementToExcel } from '../utils/excelExport';
+import LanguageSelector from '../components/LanguageSelector';
 
 export default function FinancialReports() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [incomes, setIncomes] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [bankAccounts, setBankAccounts] = useState([]);
@@ -580,9 +581,9 @@ export default function FinancialReports() {
                   <tr key={inc._id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: '12px' }}>
                     <td style={{ padding: '8px' }}>{new Date(inc.date).toLocaleDateString()}</td>
                     <td style={{ padding: '8px', fontWeight: 600 }}>{t(inc.category, inc.category)}</td>
-                    <td style={{ padding: '8px' }}>{inc.donor}</td>
+                    <td style={{ padding: '8px' }}>{inc.donor || t("Anonymous")}</td>
                     <td style={{ padding: '8px', textTransform: 'capitalize' }}>{t(inc.paymentMethod?.replace('_', ' '), inc.paymentMethod?.replace('_', ' '))}</td>
-                    <td style={{ padding: '8px', fontFamily: 'monospace' }}>{inc.refReceipt || 'N/A'}</td>
+                    <td style={{ padding: '8px', fontFamily: 'monospace' }}>{inc.refReceipt || t("N/A")}</td>
                     <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700, color: '#059669' }}>LKR {inc.amount?.toLocaleString()}</td>
                   </tr>
                 ))}
@@ -642,7 +643,7 @@ export default function FinancialReports() {
                     <td style={{ padding: '8px', fontFamily: 'monospace' }}>{c.childID}</td>
                     <td style={{ padding: '8px', fontWeight: 600 }}>{c.name}</td>
                     <td style={{ padding: '8px', textAlign: 'center' }}>{getAge(c.DOB)} {t("yrs")}</td>
-                    <td style={{ padding: '8px', color: '#475569' }}>John Donor ({t("Sponsor Linked")})</td>
+                    <td style={{ padding: '8px', color: '#475569' }}>{t("John Donor")} ({t("Sponsor Linked")})</td>
                     <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700, color: '#09203f' }}>{t("LKR 5,000 / mo")}</td>
                   </tr>
                 ))}
@@ -685,7 +686,7 @@ export default function FinancialReports() {
                     <td style={{ padding: '8px', fontWeight: 600 }}>{t(exp.category, exp.category)}</td>
                     <td style={{ padding: '8px' }}>{exp.description}</td>
                     <td style={{ padding: '8px' }}>{exp.staffName}</td>
-                    <td style={{ padding: '8px', fontFamily: 'monospace' }}>{exp.referenceReceipt || 'N/A'}</td>
+                    <td style={{ padding: '8px', fontFamily: 'monospace' }}>{exp.referenceReceipt || t("N/A")}</td>
                     <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700, color: '#ef4444' }}>LKR {exp.amount?.toLocaleString()}</td>
                   </tr>
                 ))}
@@ -811,7 +812,7 @@ export default function FinancialReports() {
                     <tr key={c._id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: '12px' }}>
                       <td style={{ padding: '8px', fontFamily: 'monospace' }}>{c.childID}</td>
                       <td style={{ padding: '8px', fontWeight: 600 }}>{c.name}</td>
-                      <td style={{ padding: '8px', color: '#475569' }}>Ceylon National Bank - CNB-KIDS-{c.childID}</td>
+                      <td style={{ padding: '8px', color: '#475569' }}>{t("Ceylon National Bank")} - CNB-KIDS-{c.childID}</td>
                       <td style={{ padding: '8px', textAlign: 'center', fontWeight: 600 }}>{maturityStr}</td>
                       <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700, color: '#059669' }}>LKR {trustBalance.toLocaleString()}</td>
                     </tr>
@@ -827,6 +828,461 @@ export default function FinancialReports() {
           </div>
         );
 
+      case 'detailed_cash_bank_book': {
+        const formatAmt = (val) =>
+          Number(val || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const formatLedgerDate = (d) => (d ? new Date(d).toISOString().split('T')[0] : '--');
+
+        // Helper to group records chronologically by a key resolver
+        const groupChronologically = (items, getKey) => {
+          const sorted = [...items].sort((a, b) => new Date(a.date) - new Date(b.date));
+          const map = {};
+          sorted.forEach((item) => {
+            const key = getKey(item);
+            if (!map[key]) map[key] = [];
+            map[key].push(item);
+          });
+          return Object.entries(map);
+        };
+
+        const groupedIncomes = groupChronologically(filteredIncomes, (inc) => inc.category || 'Other');
+        const groupedExpenses = groupChronologically(filteredExpenses, (exp) => exp.category || 'Other');
+
+        // Bank reconciliation breakdowns (Page 5 of PDF)
+        const getBankLabel = (bankAcc) => {
+          if (!bankAcc) return t("General / Unassigned Bank");
+          const matched = bankAccounts.find((b) => b._id === (bankAcc._id || bankAcc)) || bankAcc;
+          return `${matched.accountNumber || ''} - ${matched.bankName || ''} (${matched.accountName || ''})`.replace(/^\s*-\s*/, '');
+        };
+
+        const directBankReceipts = filteredIncomes.filter(
+          (inc) => inc.paymentMethod && inc.paymentMethod !== 'cash'
+        );
+        const groupedDirectBank = groupChronologically(directBankReceipts, (inc) => getBankLabel(inc.bankAccount));
+
+        const cashBankDeposits = filteredIncomes.filter(
+          (inc) => inc.paymentMethod === 'cash' && inc.bankAccount
+        );
+        const groupedCashDeposits = groupChronologically(cashBankDeposits, (inc) => getBankLabel(inc.bankAccount));
+
+        const bankWithdrawals = filteredExpenses.filter((exp) => Boolean(exp.bankAccount));
+        const totalDirectBank = directBankReceipts.reduce((s, i) => s + (i.amount || 0), 0);
+        const totalCashDeposits = cashBankDeposits.reduce((s, i) => s + (i.amount || 0), 0);
+        const totalBankWithdrawals = bankWithdrawals.reduce((s, e) => s + (e.amount || 0), 0);
+
+        // Cash Book calculation (cash-in-hand items not deposited into bankAccount + petty cash float 10,000)
+        const basePettyCashFloat = 10000;
+        const isCashInHandIncome = (inc) => inc.paymentMethod === 'cash' && !inc.bankAccount;
+        const isCashInHandExpense = (exp) => !exp.bankAccount;
+
+        const cashInBeforeStart = incomes
+          .filter((inc) => isCashInHandIncome(inc) && new Date(inc.date).toISOString().split('T')[0] < startDate)
+          .reduce((s, i) => s + (i.amount || 0), 0);
+        const cashOutBeforeStart = expenses
+          .filter((exp) => isCashInHandExpense(exp) && new Date(exp.date).toISOString().split('T')[0] < startDate)
+          .reduce((s, e) => s + (e.amount || 0), 0);
+        const cashInPeriod = filteredIncomes
+          .filter(isCashInHandIncome)
+          .reduce((s, i) => s + (i.amount || 0), 0);
+        const cashOutPeriod = filteredExpenses
+          .filter(isCashInHandExpense)
+          .reduce((s, e) => s + (e.amount || 0), 0);
+
+        const openingCashHand = basePettyCashFloat + cashInBeforeStart - cashOutBeforeStart;
+        const closingCashHand = openingCashHand + cashInPeriod - cashOutPeriod;
+
+        // Bank Book per account balances (reconciled accurately from current balance)
+        const bankBookSummaries = bankAccounts.map((acc) => {
+          const matchAcc = (ref) => ref && (ref._id || ref) === acc._id;
+          const inAfterEnd = incomes
+            .filter((inc) => matchAcc(inc.bankAccount) && new Date(inc.date).toISOString().split('T')[0] > endDate)
+            .reduce((s, i) => s + (i.amount || 0), 0);
+          const outAfterEnd = expenses
+            .filter((exp) => matchAcc(exp.bankAccount) && new Date(exp.date).toISOString().split('T')[0] > endDate)
+            .reduce((s, e) => s + (e.amount || 0), 0);
+          const inDuringPeriod = filteredIncomes
+            .filter((inc) => matchAcc(inc.bankAccount))
+            .reduce((s, i) => s + (i.amount || 0), 0);
+          const outDuringPeriod = filteredExpenses
+            .filter((exp) => matchAcc(exp.bankAccount))
+            .reduce((s, e) => s + (e.amount || 0), 0);
+
+          const closingBal = (acc.balance || 0) - inAfterEnd + outAfterEnd;
+          const openingBal = closingBal - inDuringPeriod + outDuringPeriod;
+          return { acc, openingBal, closingBal };
+        });
+
+        const cellBorder = '1px solid #cbd5e1';
+
+        return (
+          <div>
+            <h3 style={{ borderBottom: '2.5px solid #1e3a8a', paddingBottom: '8px', color: '#1e3a8a', fontSize: '18px', fontWeight: 800, marginBottom: '6px' }}>
+              {t("9. Detailed Income, Expenditure & Bank Book Report")}
+            </h3>
+            <p style={{ fontSize: '13px', color: '#475569', fontWeight: 600, margin: '0 0 4px 0' }}>
+              {t("Kelaniya Buddhist Women's Society - Children's Home")}
+            </p>
+            <p style={{ fontSize: '12px', color: '#64748b', marginBottom: '24px' }}>
+              {t("Itemized Monthly Income, Expenditure, Bank Transactions & Cash/Bank Book Summary")}
+            </p>
+
+            {/* PART A: ITEMIZED INCOME */}
+            <h4 style={{ margin: '0 0 10px 0', color: '#1e3a8a', fontSize: '15px', fontWeight: 800 }}>
+              {t("Part A: Itemized Income (Receipts)")}
+            </h4>
+            <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '28px', fontSize: '12px' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #94a3b8' }}>
+                  <th style={{ border: cellBorder, padding: '8px', textAlign: 'left', width: '110px' }}>{t("Date")}</th>
+                  <th style={{ border: cellBorder, padding: '8px', textAlign: 'left' }}>{t("Description / Donor")}</th>
+                  <th style={{ border: cellBorder, padding: '8px', textAlign: 'left', width: '170px' }}>{t("Method / Ref")}</th>
+                  <th style={{ border: cellBorder, padding: '8px', textAlign: 'right', width: '120px' }}>{t("Amount (LKR)")}</th>
+                  <th style={{ border: cellBorder, padding: '8px', textAlign: 'right', width: '130px' }}>{t("Category Total (LKR)")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groupedIncomes.map(([cat, rows]) => {
+                  const catTotal = rows.reduce((s, r) => s + (r.amount || 0), 0);
+                  return (
+                    <Fragment key={`inc-grp-${cat}`}>
+                      <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700 }}>
+                        <td colSpan="5" style={{ border: cellBorder, padding: '7px 10px', color: '#1e3a8a' }}>
+                          {t(cat, cat)}
+                        </td>
+                      </tr>
+                      {rows.map((inc) => (
+                        <tr key={inc._id}>
+                          <td style={{ border: cellBorder, padding: '6px 8px', whiteSpace: 'nowrap' }}>{formatLedgerDate(inc.date)}</td>
+                          <td style={{ border: cellBorder, padding: '6px 8px' }}>
+                            {t(inc.category, inc.category)} - {inc.donor || t("Anonymous")}
+                          </td>
+                          <td style={{ border: cellBorder, padding: '6px 8px', textTransform: 'capitalize' }}>
+                            {t(inc.paymentMethod?.replace('_', ' '), inc.paymentMethod?.replace('_', ' '))}
+                            {inc.refReceipt ? ` (${inc.refReceipt})` : ''}
+                          </td>
+                          <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right' }}>{formatAmt(inc.amount)}</td>
+                          <td style={{ border: cellBorder, padding: '6px 8px' }}></td>
+                        </tr>
+                      ))}
+                      <tr style={{ backgroundColor: '#fcfcfd', fontWeight: 700 }}>
+                        <td colSpan="4" style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right', color: '#475569' }}>
+                          {t(cat, cat)} — {t("Category Subtotal")}
+                        </td>
+                        <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right', color: '#0f172a', borderTop: '1.5px solid #64748b' }}>
+                          {formatAmt(catTotal)}
+                        </td>
+                      </tr>
+                    </Fragment>
+                  );
+                })}
+                {groupedIncomes.length === 0 && (
+                  <tr>
+                    <td colSpan="5" style={{ border: cellBorder, padding: '12px', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
+                      {t("No income transactions recorded in this period.")}
+                    </td>
+                  </tr>
+                )}
+                <tr style={{ backgroundColor: '#ecfdf5', fontWeight: 800, borderTop: '2px solid #0f172a', borderBottom: '3px double #0f172a' }}>
+                  <td colSpan="4" style={{ border: cellBorder, padding: '10px 12px', textAlign: 'right', fontSize: '13px', color: '#065f46' }}>
+                    {t("Total Income")}
+                  </td>
+                  <td style={{ border: cellBorder, padding: '10px 8px', textAlign: 'right', fontSize: '14px', color: '#059669' }}>
+                    {formatAmt(totalIncome)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            {/* PART B: ITEMIZED EXPENDITURE */}
+            <h4 style={{ margin: '0 0 10px 0', color: '#1e3a8a', fontSize: '15px', fontWeight: 800 }}>
+              {t("Part B: Itemized Expenditure (Payments)")}
+            </h4>
+            <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '20px', fontSize: '12px' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #94a3b8' }}>
+                  <th style={{ border: cellBorder, padding: '8px', textAlign: 'left', width: '110px' }}>{t("Date")}</th>
+                  <th style={{ border: cellBorder, padding: '8px', textAlign: 'left' }}>{t("Voucher Description")}</th>
+                  <th style={{ border: cellBorder, padding: '8px', textAlign: 'left', width: '170px' }}>{t("Staff / Ref")}</th>
+                  <th style={{ border: cellBorder, padding: '8px', textAlign: 'right', width: '120px' }}>{t("Amount (LKR)")}</th>
+                  <th style={{ border: cellBorder, padding: '8px', textAlign: 'right', width: '130px' }}>{t("Category Total (LKR)")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groupedExpenses.map(([cat, rows]) => {
+                  const catTotal = rows.reduce((s, r) => s + (r.amount || 0), 0);
+                  return (
+                    <Fragment key={`exp-grp-${cat}`}>
+                      <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700 }}>
+                        <td colSpan="5" style={{ border: cellBorder, padding: '7px 10px', color: '#1e3a8a' }}>
+                          {t(cat, cat)}
+                        </td>
+                      </tr>
+                      {rows.map((exp) => (
+                        <tr key={exp._id}>
+                          <td style={{ border: cellBorder, padding: '6px 8px', whiteSpace: 'nowrap' }}>{formatLedgerDate(exp.date)}</td>
+                          <td style={{ border: cellBorder, padding: '6px 8px' }}>{exp.description}</td>
+                          <td style={{ border: cellBorder, padding: '6px 8px' }}>
+                            {exp.staffName}{exp.referenceReceipt ? ` (${exp.referenceReceipt})` : ''}
+                          </td>
+                          <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right' }}>{formatAmt(exp.amount)}</td>
+                          <td style={{ border: cellBorder, padding: '6px 8px' }}></td>
+                        </tr>
+                      ))}
+                      <tr style={{ backgroundColor: '#fcfcfd', fontWeight: 700 }}>
+                        <td colSpan="4" style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right', color: '#475569' }}>
+                          {t(cat, cat)} — {t("Category Subtotal")}
+                        </td>
+                        <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right', color: '#0f172a', borderTop: '1.5px solid #64748b' }}>
+                          {formatAmt(catTotal)}
+                        </td>
+                      </tr>
+                    </Fragment>
+                  );
+                })}
+                {groupedExpenses.length === 0 && (
+                  <tr>
+                    <td colSpan="5" style={{ border: cellBorder, padding: '12px', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
+                      {t("No expense transactions recorded in this period.")}
+                    </td>
+                  </tr>
+                )}
+                <tr style={{ backgroundColor: '#fef2f2', fontWeight: 800, borderTop: '2px solid #0f172a', borderBottom: '3px double #0f172a' }}>
+                  <td colSpan="4" style={{ border: cellBorder, padding: '10px 12px', textAlign: 'right', fontSize: '13px', color: '#991b1b' }}>
+                    {t("Total Expenditure")}
+                  </td>
+                  <td style={{ border: cellBorder, padding: '10px 8px', textAlign: 'right', fontSize: '14px', color: '#dc2626' }}>
+                    {formatAmt(totalExpenses)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div style={{
+              padding: '12px 16px', borderRadius: '8px', border: '1px solid #cbd5e1',
+              backgroundColor: netSurplus >= 0 ? '#ecfdf5' : '#fef2f2',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '30px'
+            }}>
+              <span style={{ fontWeight: 700, fontSize: '13px', color: '#1e293b' }}>{t("Period Net Surplus / (Deficit)")}</span>
+              <span style={{ fontWeight: 800, fontSize: '16px', color: netSurplus >= 0 ? '#059669' : '#dc2626' }}>
+                LKR {formatAmt(netSurplus)}
+              </span>
+            </div>
+
+            {/* PART C: BANK TRANSACTIONS, CASH BOOK & BANK BOOKS */}
+            <h4 style={{ margin: '0 0 12px 0', color: '#1e3a8a', fontSize: '15px', fontWeight: 800 }}>
+              {t("Part C: Bank Transactions, Cash Book & Bank Books")}
+            </h4>
+
+            {/* 3A. Direct Bank Receipts */}
+            <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '20px', fontSize: '12px' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f8fafc' }}>
+                  <th colSpan="4" style={{ border: cellBorder, padding: '8px 10px', textAlign: 'left', color: '#1e3a8a', fontSize: '13px' }}>
+                    {t("Direct Bank Receipts")}
+                  </th>
+                </tr>
+                <tr style={{ backgroundColor: '#f1f5f9' }}>
+                  <th style={{ border: cellBorder, padding: '7px 8px', textAlign: 'left', width: '110px' }}>{t("Date")}</th>
+                  <th style={{ border: cellBorder, padding: '7px 8px', textAlign: 'left' }}>{t("Description / Donor")}</th>
+                  <th style={{ border: cellBorder, padding: '7px 8px', textAlign: 'right', width: '120px' }}>{t("Amount (LKR)")}</th>
+                  <th style={{ border: cellBorder, padding: '7px 8px', textAlign: 'right', width: '130px' }}>{t("Account Subtotal")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groupedDirectBank.map(([bankLabel, rows]) => {
+                  const sub = rows.reduce((s, r) => s + (r.amount || 0), 0);
+                  return (
+                    <Fragment key={`db-grp-${bankLabel}`}>
+                      <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700 }}>
+                        <td colSpan="4" style={{ border: cellBorder, padding: '6px 8px', color: '#334155' }}>{bankLabel}</td>
+                      </tr>
+                      {rows.map((inc) => (
+                        <tr key={inc._id}>
+                          <td style={{ border: cellBorder, padding: '6px 8px' }}>{formatLedgerDate(inc.date)}</td>
+                          <td style={{ border: cellBorder, padding: '6px 8px' }}>
+                            {t(inc.category, inc.category)} - {inc.donor || t("Anonymous")}
+                          </td>
+                          <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right' }}>{formatAmt(inc.amount)}</td>
+                          <td style={{ border: cellBorder, padding: '6px 8px' }}></td>
+                        </tr>
+                      ))}
+                      <tr style={{ fontWeight: 700 }}>
+                        <td colSpan="3" style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right', color: '#475569' }}>
+                          {t("Account Subtotal")}
+                        </td>
+                        <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right' }}>{formatAmt(sub)}</td>
+                      </tr>
+                    </Fragment>
+                  );
+                })}
+                {groupedDirectBank.length === 0 && (
+                  <tr>
+                    <td colSpan="4" style={{ border: cellBorder, padding: '10px', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
+                      {t("No direct bank receipts in this period.")}
+                    </td>
+                  </tr>
+                )}
+                <tr style={{ backgroundColor: '#f1f5f9', fontWeight: 700 }}>
+                  <td colSpan="3" style={{ border: cellBorder, padding: '8px', textAlign: 'right' }}>{t("Total Direct Bank Receipts")}</td>
+                  <td style={{ border: cellBorder, padding: '8px', textAlign: 'right', color: '#059669' }}>{formatAmt(totalDirectBank)}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            {/* 3B. Cash Received Deposited to Bank */}
+            <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '20px', fontSize: '12px' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f8fafc' }}>
+                  <th colSpan="4" style={{ border: cellBorder, padding: '8px 10px', textAlign: 'left', color: '#1e3a8a', fontSize: '13px' }}>
+                    {t("Cash Received Deposited to Bank")}
+                  </th>
+                </tr>
+                <tr style={{ backgroundColor: '#f1f5f9' }}>
+                  <th style={{ border: cellBorder, padding: '7px 8px', textAlign: 'left', width: '110px' }}>{t("Date")}</th>
+                  <th style={{ border: cellBorder, padding: '7px 8px', textAlign: 'left' }}>{t("Description / Donor")}</th>
+                  <th style={{ border: cellBorder, padding: '7px 8px', textAlign: 'right', width: '120px' }}>{t("Amount (LKR)")}</th>
+                  <th style={{ border: cellBorder, padding: '7px 8px', textAlign: 'right', width: '130px' }}>{t("Account Subtotal")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groupedCashDeposits.map(([bankLabel, rows]) => {
+                  const sub = rows.reduce((s, r) => s + (r.amount || 0), 0);
+                  return (
+                    <Fragment key={`cd-grp-${bankLabel}`}>
+                      <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700 }}>
+                        <td colSpan="4" style={{ border: cellBorder, padding: '6px 8px', color: '#334155' }}>{bankLabel}</td>
+                      </tr>
+                      {rows.map((inc) => (
+                        <tr key={inc._id}>
+                          <td style={{ border: cellBorder, padding: '6px 8px' }}>{formatLedgerDate(inc.date)}</td>
+                          <td style={{ border: cellBorder, padding: '6px 8px' }}>
+                            {t(inc.category, inc.category)} - {inc.donor || t("Anonymous")}
+                            {inc.refReceipt ? ` (${inc.refReceipt})` : ''}
+                          </td>
+                          <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right' }}>{formatAmt(inc.amount)}</td>
+                          <td style={{ border: cellBorder, padding: '6px 8px' }}></td>
+                        </tr>
+                      ))}
+                      <tr style={{ fontWeight: 700 }}>
+                        <td colSpan="3" style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right', color: '#475569' }}>
+                          {t("Account Subtotal")}
+                        </td>
+                        <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right' }}>{formatAmt(sub)}</td>
+                      </tr>
+                    </Fragment>
+                  );
+                })}
+                {groupedCashDeposits.length === 0 && (
+                  <tr>
+                    <td colSpan="4" style={{ border: cellBorder, padding: '10px', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
+                      {t("No cash bank deposits recorded in this period.")}
+                    </td>
+                  </tr>
+                )}
+                <tr style={{ backgroundColor: '#f1f5f9', fontWeight: 700 }}>
+                  <td colSpan="3" style={{ border: cellBorder, padding: '8px', textAlign: 'right' }}>{t("Total Cash Bank Deposits")}</td>
+                  <td style={{ border: cellBorder, padding: '8px', textAlign: 'right', color: '#059669' }}>{formatAmt(totalCashDeposits)}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            {/* 3C. Bank Withdrawals & Payments */}
+            <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '24px', fontSize: '12px' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f8fafc' }}>
+                  <th colSpan="4" style={{ border: cellBorder, padding: '8px 10px', textAlign: 'left', color: '#1e3a8a', fontSize: '13px' }}>
+                    {t("Bank Withdrawals & Payments")}
+                  </th>
+                </tr>
+                <tr style={{ backgroundColor: '#f1f5f9' }}>
+                  <th style={{ border: cellBorder, padding: '7px 8px', textAlign: 'left', width: '110px' }}>{t("Date")}</th>
+                  <th style={{ border: cellBorder, padding: '7px 8px', textAlign: 'left' }}>{t("Voucher Description")}</th>
+                  <th style={{ border: cellBorder, padding: '7px 8px', textAlign: 'left', width: '210px' }}>{t("Bank Account")}</th>
+                  <th style={{ border: cellBorder, padding: '7px 8px', textAlign: 'right', width: '130px' }}>{t("Amount (LKR)")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bankWithdrawals.map((exp) => (
+                  <tr key={exp._id}>
+                    <td style={{ border: cellBorder, padding: '6px 8px' }}>{formatLedgerDate(exp.date)}</td>
+                    <td style={{ border: cellBorder, padding: '6px 8px' }}>{exp.description}</td>
+                    <td style={{ border: cellBorder, padding: '6px 8px', color: '#475569' }}>{getBankLabel(exp.bankAccount)}</td>
+                    <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right', color: '#dc2626' }}>{formatAmt(exp.amount)}</td>
+                  </tr>
+                ))}
+                {bankWithdrawals.length === 0 && (
+                  <tr>
+                    <td colSpan="4" style={{ border: cellBorder, padding: '10px', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
+                      {t("No bank withdrawals recorded in this period.")}
+                    </td>
+                  </tr>
+                )}
+                <tr style={{ backgroundColor: '#f1f5f9', fontWeight: 700 }}>
+                  <td colSpan="3" style={{ border: cellBorder, padding: '8px', textAlign: 'right' }}>{t("Total Bank Withdrawals")}</td>
+                  <td style={{ border: cellBorder, padding: '8px', textAlign: 'right', color: '#dc2626' }}>{formatAmt(totalBankWithdrawals)}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            {/* 3D & 3E. Cash Book & Bank Books */}
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+              <tbody>
+                <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700 }}>
+                  <td colSpan="3" style={{ border: cellBorder, padding: '8px 10px', color: '#1e3a8a', fontSize: '13px' }}>
+                    {t("Cash Book")}
+                  </td>
+                </tr>
+                <tr>
+                  <td style={{ border: cellBorder, padding: '6px 8px', width: '120px' }}>{startDate}</td>
+                  <td style={{ border: cellBorder, padding: '6px 8px' }}>{t("Opening Cash in Hand Balance")}</td>
+                  <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right', fontWeight: 700, width: '150px' }}>
+                    {formatAmt(openingCashHand)}
+                  </td>
+                </tr>
+                <tr>
+                  <td style={{ border: cellBorder, padding: '6px 8px' }}>{endDate}</td>
+                  <td style={{ border: cellBorder, padding: '6px 8px' }}>{t("Closing Cash in Hand Balance")}</td>
+                  <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right', fontWeight: 700, color: '#1e3a8a' }}>
+                    {formatAmt(closingCashHand)}
+                  </td>
+                </tr>
+
+                {bankBookSummaries.map(({ acc, openingBal, closingBal }) => (
+                  <Fragment key={`bb-grp-${acc._id}`}>
+                    <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700 }}>
+                      <td colSpan="3" style={{ border: cellBorder, padding: '8px 10px', color: '#1e3a8a', fontSize: '13px' }}>
+                        {t("Bank Book")} — {acc.accountNumber} - {acc.bankName} ({acc.accountName})
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style={{ border: cellBorder, padding: '6px 8px' }}>{startDate}</td>
+                      <td style={{ border: cellBorder, padding: '6px 8px' }}>{t("Opening Balance")}</td>
+                      <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>
+                        {formatAmt(openingBal)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style={{ border: cellBorder, padding: '6px 8px' }}>{endDate}</td>
+                      <td style={{ border: cellBorder, padding: '6px 8px' }}>{t("Closing Balance")}</td>
+                      <td style={{ border: cellBorder, padding: '6px 8px', textAlign: 'right', fontWeight: 700, color: '#059669' }}>
+                        {formatAmt(closingBal)}
+                      </td>
+                    </tr>
+                  </Fragment>
+                ))}
+                {bankBookSummaries.length === 0 && (
+                  <tr>
+                    <td colSpan="3" style={{ border: cellBorder, padding: '10px', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
+                      {t("No bank accounts registered.")}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        );
+      }
+
       default:
         return null;
     }
@@ -841,7 +1297,8 @@ export default function FinancialReports() {
             {t("Financial Reports")}
           </h1>
         </div>
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <LanguageSelector />
           <button style={buttonSecondary} onClick={loadData} disabled={loading}>
             <RefreshCw size={16} style={{ marginRight: '6px' }} /> {t("Refresh Data")}
           </button>
@@ -850,10 +1307,15 @@ export default function FinancialReports() {
             onClick={() => exportFinancialStatementToExcel(reportType, {
               incomes: filteredIncomes,
               expenses: filteredExpenses,
+              allIncomes: incomes,
+              allExpenses: expenses,
               bankAccounts,
               childrenList,
+              donations,
               startDate,
               endDate,
+              language,
+              t,
             })}
             disabled={loading}
             title={t("Export Statement (Excel)")}
@@ -865,10 +1327,15 @@ export default function FinancialReports() {
             onClick={() => exportFinancialStatementToExcel('all', {
               incomes: filteredIncomes,
               expenses: filteredExpenses,
+              allIncomes: incomes,
+              allExpenses: expenses,
               bankAccounts,
               childrenList,
+              donations,
               startDate,
               endDate,
+              language,
+              t,
             })}
             disabled={loading}
             title={t("Export All Financials (Excel)")}
@@ -902,6 +1369,7 @@ export default function FinancialReports() {
               <optgroup label={t("Core Internal Ledgers & Audit Tracking")}>
                 <option value="income_tracking">{t("6. Detailed Income & Sponsorship Log (Cash & In-Kind)")}</option>
                 <option value="expense_tracking">{t("7. Operational Expense Ledger & EPF/ETF Remittances")}</option>
+                <option value="detailed_cash_bank_book">{t("9. Detailed Income, Expenditure & Bank Book Report")}</option>
               </optgroup>
               <optgroup label={t("Specialized Trust & Petty Cash Reports")}>
                 <option value="petty_cash_trust">{t("8. Petty Cash Vouchers & Children's Trust Accounts")}</option>

@@ -18,6 +18,7 @@ import ExpenseManagement from './pages/ExpenseManagement';
 import BankAccountManagement from './pages/BankAccountManagement';
 import PortalSettings from './pages/PortalSettings';
 import FinancialReports from './pages/FinancialReports';
+import DonorManagement from './pages/DonorManagement';
 import { colors } from './styles';
 import {
   LayoutDashboard, Baby, Heart, Users, LogOut, Shield, Calendar, Package, Landmark, FileText, TrendingUp, Settings
@@ -143,6 +144,8 @@ function AppLayout() {
               <SidebarLink to="/portal/meals" icon={Calendar} label={t("Meal Scheduling")} />
               <SidebarLink to="/portal/inventory" icon={Package} label={t("View Inventory")} />
               <SidebarLink to="/portal/donations" icon={Heart} label={t("View Donation")} />
+              <SidebarLink to="/portal/donors" icon={Users} label={t("Donor Management")} />
+              <SidebarLink to="/portal/expenses" icon={FileText} label={t("Record Expense")} />
             </>
           )}
 
@@ -343,7 +346,7 @@ function AppLayout() {
             </ProtectedRoute>
           } />
           <Route path="/expenses" element={
-            <ProtectedRoute allowedRoles={['accountant', 'admin']}>
+            <ProtectedRoute allowedRoles={['accountant', 'admin', 'staff']}>
               <ExpenseManagement />
             </ProtectedRoute>
           } />
@@ -357,6 +360,11 @@ function AppLayout() {
           <Route path="/donations" element={
             <ProtectedRoute allowedRoles={['admin', 'staff', 'accountant']}>
               <DonationsManagement />
+            </ProtectedRoute>
+          } />
+          <Route path="/donors" element={
+            <ProtectedRoute allowedRoles={['admin', 'staff']}>
+              <DonorManagement />
             </ProtectedRoute>
           } />
 

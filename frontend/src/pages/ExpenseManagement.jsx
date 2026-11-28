@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/apiClient';
+import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { colors, cardStyle, buttonPrimary, buttonSecondary, inputStyle, selectStyle, tableStyle, thStyle, tdStyle, modalOverlay, modalBox } from '../styles';
 import { Plus, Calendar, FileSpreadsheet } from 'lucide-react';
@@ -10,7 +11,9 @@ import { exportExpensesToExcel } from '../utils/excelExport';
 const emptyForm = { category: 'Food & Nutrition', customCategory: '', amount: '', referenceReceipt: '', description: '', bankAccountId: '', proofOfReceipt: null };
 
 export default function ExpenseManagement() {
+  const { user } = useAuth();
   const { t } = useLanguage();
+  const isStaff = user?.role === 'staff';
   const [expenses, setExpenses] = useState([]);
   const [incomes, setIncomes] = useState([]);
   const [bankAccounts, setBankAccounts] = useState([]);
@@ -28,13 +31,13 @@ export default function ExpenseManagement() {
     try {
       const [expenseRes, incomeRes, bankRes] = await Promise.all([
         api.get('/finances/expenses'),
-        api.get('/finances/income'),
-        api.get('/finances/bank-accounts'),
+        api.get('/finances/income').catch(() => ({ data: [] })),
+        api.get('/finances/bank-accounts').catch(() => ({ data: [] })),
       ]);
       setExpenses(expenseRes.data);
-      setIncomes(incomeRes.data);
-      setBankAccounts(bankRes.data);
-      if (bankRes.data.length > 0) {
+      setIncomes(incomeRes.data || []);
+      setBankAccounts(bankRes.data || []);
+      if (bankRes.data && bankRes.data.length > 0) {
         setForm(f => ({ ...f, bankAccountId: bankRes.data[0]._id }));
       }
     } catch (err) {
@@ -239,38 +242,42 @@ export default function ExpenseManagement() {
 
       {/* Summary Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px', marginBottom: '24px' }}>
-        <div style={cardStyle}>
-          <div style={{ fontSize: '12px', color: colors.textMuted, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', backgroundColor: colors.success }}></span>
-            Total Income
+        {!isStaff && (
+          <div style={cardStyle}>
+            <div style={{ fontSize: '12px', color: colors.textMuted, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', backgroundColor: colors.success }}></span>
+              {t("Total Income")}
+            </div>
+            <div style={{ fontSize: '24px', fontWeight: 700, color: colors.success, marginTop: '8px', fontFamily: "'Outfit', sans-serif" }}>
+              LKR {totalIncome.toLocaleString()}
+            </div>
+            <div style={{ fontSize: '12px', color: colors.textMuted, marginTop: '4px' }}>{incomes.length} {t("records logged")}</div>
           </div>
-          <div style={{ fontSize: '24px', fontWeight: 700, color: colors.success, marginTop: '8px', fontFamily: "'Outfit', sans-serif" }}>
-            LKR {totalIncome.toLocaleString()}
-          </div>
-          <div style={{ fontSize: '12px', color: colors.textMuted, marginTop: '4px' }}>{incomes.length} records logged</div>
-        </div>
+        )}
 
         <div style={cardStyle}>
           <div style={{ fontSize: '12px', color: colors.textMuted, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', backgroundColor: colors.danger }}></span>
-            Total Expenses
+            {t("Total Expenses")}
           </div>
           <div style={{ fontSize: '24px', fontWeight: 700, color: colors.danger, marginTop: '8px', fontFamily: "'Outfit', sans-serif" }}>
             LKR {totalExpenses.toLocaleString()}
           </div>
-          <div style={{ fontSize: '12px', color: colors.textMuted, marginTop: '4px' }}>{expenses.length} records logged</div>
+          <div style={{ fontSize: '12px', color: colors.textMuted, marginTop: '4px' }}>{expenses.length} {t("records logged")}</div>
         </div>
 
-        <div style={cardStyle}>
-          <div style={{ fontSize: '12px', color: colors.textMuted, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', backgroundColor: netBalance >= 0 ? colors.primary : colors.warning }}></span>
-            Net Balance
+        {!isStaff && (
+          <div style={cardStyle}>
+            <div style={{ fontSize: '12px', color: colors.textMuted, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', backgroundColor: netBalance >= 0 ? colors.primary : colors.warning }}></span>
+              {t("Net Balance")}
+            </div>
+            <div style={{ fontSize: '24px', fontWeight: 700, color: netBalance >= 0 ? colors.primary : colors.danger, marginTop: '8px', fontFamily: "'Outfit', sans-serif" }}>
+              LKR {netBalance.toLocaleString()}
+            </div>
+            <div style={{ fontSize: '12px', color: colors.textMuted, marginTop: '4px' }}>{t("Overall cash flow")}</div>
           </div>
-          <div style={{ fontSize: '24px', fontWeight: 700, color: netBalance >= 0 ? colors.primary : colors.danger, marginTop: '8px', fontFamily: "'Outfit', sans-serif" }}>
-            LKR {netBalance.toLocaleString()}
-          </div>
-          <div style={{ fontSize: '12px', color: colors.textMuted, marginTop: '4px' }}>{t("Overall cash flow")}</div>
-        </div>
+        )}
       </div>
 
       <div style={cardStyle}>
@@ -427,16 +434,20 @@ export default function ExpenseManagement() {
                 </div>
               )}
 
-              <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px', marginTop: '12px' }}>
-                {t("Bank Account")} <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              <select style={selectStyle} name="bankAccountId" value={form.bankAccountId} onChange={handleChange}>
-                {bankAccounts.map((acc) => (
-                  <option key={acc._id} value={acc._id}>
-                    {acc.bankName} - {acc.accountName} ({t("Balance")}: LKR {acc.balance.toLocaleString()})
-                  </option>
-                ))}
-              </select>
+              {!isStaff && (
+                <>
+                  <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px', marginTop: '12px' }}>
+                    {t("Bank Account")} <span style={{ color: '#ef4444' }}>*</span>
+                  </label>
+                  <select style={selectStyle} name="bankAccountId" value={form.bankAccountId} onChange={handleChange}>
+                    {bankAccounts.map((acc) => (
+                      <option key={acc._id} value={acc._id}>
+                        {acc.bankName} - {acc.accountName} ({t("Balance")}: LKR {acc.balance.toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
 
               <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '18px' }}>
                 <button type="button" style={buttonSecondary} onClick={closeModal}>{t("Cancel")}</button>

@@ -12,6 +12,7 @@ const financialRoutes = require('./routes/financialRoutes');
 const inventoryRoutes = require('./routes/inventoryRoutes');
 const stockMovementRoutes = require('./routes/stockMovementRoutes');
 const messageRoutes = require('./routes/messageRoutes');
+const donorRoutes = require('./routes/donorRoutes');
 
 const { initReminderScheduler } = require('./services/reminderScheduler');
 
@@ -42,6 +43,7 @@ app.use('/api/finances', financialRoutes);
 app.use('/api/inventory', inventoryRoutes);
 app.use('/api/stock-movements', stockMovementRoutes);
 app.use('/api/messages', messageRoutes);
+app.use('/api/donors', donorRoutes);
 
 
 // Centralized error handler — catches anything thrown that wasn't already
