@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import LanguageSelector from '../components/LanguageSelector';
 import { colors } from '../styles';
-import { ArrowLeft, WifiOff, Mail, Lock, User } from 'lucide-react';
+import { ArrowLeft, WifiOff, Mail, Lock, User, Eye, EyeOff } from 'lucide-react';
 import ModalCloseButton from '../components/ModalCloseButton';
 
 // Red asterisk for required fields
@@ -15,6 +15,7 @@ const RequiredStar = () => (
 export default function LoginPage() {
   const [identifier, setIdentifier] = useState(''); // username or email
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
@@ -262,7 +263,8 @@ export default function LoginPage() {
                 {t('Forgot Password?')}
               </button>
             </div>
-            <div style={{ position: 'relative' }}>
+            {/* Lock icon left + Eye/EyeOff toggle right */}
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <div style={{
                 position: 'absolute', left: '13px', top: '50%', transform: 'translateY(-50%)',
                 color: colors.textMuted, pointerEvents: 'none', display: 'flex', alignItems: 'center',
@@ -270,14 +272,14 @@ export default function LoginPage() {
                 <Lock size={15} />
               </div>
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={t('Enter your password')}
                 required
                 autoComplete="current-password"
                 style={{
-                  width: '100%', padding: '12px 16px 12px 40px', borderRadius: '10px',
+                  width: '100%', padding: '12px 42px 12px 40px', borderRadius: '10px',
                   border: `1px solid ${colors.border}`, backgroundColor: colors.surface,
                   color: colors.text, fontSize: '14px', outline: 'none',
                   fontFamily: "'Plus Jakarta Sans', sans-serif",
@@ -287,6 +289,20 @@ export default function LoginPage() {
                 onFocus={(e) => e.target.style.borderColor = colors.primary}
                 onBlur={(e) => e.target.style.borderColor = colors.border}
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                tabIndex={-1}
+                title={showPassword ? 'Hide password' : 'Show password'}
+                style={{
+                  position: 'absolute', right: '12px', background: 'none',
+                  border: 'none', cursor: 'pointer', color: colors.textMuted,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  padding: '4px',
+                }}
+              >
+                {showPassword ? <Eye size={18} /> : <EyeOff size={18} />}
+              </button>
             </div>
           </div>
 
