@@ -1,14 +1,19 @@
-import { useState, useEffect } from 'react';
+﻿import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import LanguageSelector from '../components/LanguageSelector';
 import { colors } from '../styles';
-import { ArrowLeft, WifiOff, Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, WifiOff, Mail, Lock, User, Eye, EyeOff } from 'lucide-react';
 import ModalCloseButton from '../components/ModalCloseButton';
 
+// Red asterisk for required fields
+const RequiredStar = () => (
+  <span style={{ color: '#ef4444', marginLeft: '3px', fontWeight: 700 }}>*</span>
+);
+
 export default function LoginPage() {
-  const [username, setUsername] = useState('');
+  const [identifier, setIdentifier] = useState(''); // username or email
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -41,7 +46,8 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      await login(username.toLowerCase(), password);
+      // Pass identifier (email or username) — backend handles both
+      await login(identifier.toLowerCase().trim(), password);
       navigate('/portal/dashboard');
     } catch (err) {
       if (!navigator.onLine || err.message?.toLowerCase().includes('connect') || err.message?.toLowerCase().includes('fetch')) {
@@ -53,6 +59,9 @@ export default function LoginPage() {
       setLoading(false);
     }
   };
+
+  // Detect if the identifier looks like an email
+  const isEmail = identifier.includes('@');
 
   return (
     <div style={{
@@ -188,39 +197,57 @@ export default function LoginPage() {
         )}
 
         <form onSubmit={handleSubmit}>
+          {/* Email or Username Field */}
           <div style={{ marginBottom: '18px' }}>
             <label style={{
-              display: 'block', fontSize: '13px', fontWeight: 600,
+              display: 'flex', alignItems: 'center', fontSize: '13px', fontWeight: 600,
               color: colors.textSecondary, marginBottom: '8px',
             }}>
-              {t('Username')}
+              {isEmail ? <Mail size={13} style={{ marginRight: '5px' }} /> : <User size={13} style={{ marginRight: '5px' }} />}
+              {t('Email or Username')}
+              <RequiredStar />
             </label>
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder={t('Enter your username')}
-              required
-              style={{
-                width: '100%', padding: '12px 16px', borderRadius: '10px',
-                border: `1px solid ${colors.border}`, backgroundColor: colors.surface,
-                color: colors.text, fontSize: '14px', outline: 'none',
-                fontFamily: "'Plus Jakarta Sans', sans-serif",
-                boxSizing: 'border-box',
-                transition: 'border-color 0.2s ease',
-              }}
-              onFocus={(e) => e.target.style.borderColor = colors.primary}
-              onBlur={(e) => e.target.style.borderColor = colors.border}
-            />
+            <div style={{ position: 'relative' }}>
+              <div style={{
+                position: 'absolute', left: '13px', top: '50%', transform: 'translateY(-50%)',
+                color: colors.textMuted, pointerEvents: 'none', display: 'flex', alignItems: 'center',
+              }}>
+                {isEmail ? <Mail size={15} /> : <User size={15} />}
+              </div>
+              <input
+                type="text"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder={t('Enter your email or username')}
+                required
+                autoComplete="username email"
+                style={{
+                  width: '100%', padding: '12px 16px 12px 40px', borderRadius: '10px',
+                  border: `1px solid ${colors.border}`, backgroundColor: colors.surface,
+                  color: colors.text, fontSize: '14px', outline: 'none',
+                  fontFamily: "'Plus Jakarta Sans', sans-serif",
+                  boxSizing: 'border-box',
+                  transition: 'border-color 0.2s ease',
+                }}
+                onFocus={(e) => e.target.style.borderColor = colors.primary}
+                onBlur={(e) => e.target.style.borderColor = colors.border}
+              />
+            </div>
+            <p style={{ fontSize: '11px', color: colors.textMuted, marginTop: '5px', margin: '5px 0 0' }}>
+              {t('You can sign in using your email address or username')}
+            </p>
           </div>
 
+          {/* Password Field */}
           <div style={{ marginBottom: '28px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
               <label style={{
-                display: 'block', fontSize: '13px', fontWeight: 600,
+                display: 'flex', alignItems: 'center', fontSize: '13px', fontWeight: 600,
                 color: colors.textSecondary, margin: 0,
               }}>
+                <Lock size={13} style={{ marginRight: '5px' }} />
                 {t('Password')}
+                <RequiredStar />
               </label>
               <button
                 type="button"
@@ -236,15 +263,23 @@ export default function LoginPage() {
                 {t('Forgot Password?')}
               </button>
             </div>
+            {/* Lock icon left + Eye/EyeOff toggle right */}
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <div style={{
+                position: 'absolute', left: '13px', top: '50%', transform: 'translateY(-50%)',
+                color: colors.textMuted, pointerEvents: 'none', display: 'flex', alignItems: 'center',
+              }}>
+                <Lock size={15} />
+              </div>
               <input
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={t('Enter your password')}
                 required
+                autoComplete="current-password"
                 style={{
-                  width: '100%', padding: '12px 42px 12px 16px', borderRadius: '10px',
+                  width: '100%', padding: '12px 42px 12px 40px', borderRadius: '10px',
                   border: `1px solid ${colors.border}`, backgroundColor: colors.surface,
                   color: colors.text, fontSize: '14px', outline: 'none',
                   fontFamily: "'Plus Jakarta Sans', sans-serif",
@@ -293,10 +328,15 @@ export default function LoginPage() {
           >
             {loading ? `⏳ ${t('Signing in...')}` : t('Sign In')}
           </button>
+
+          {/* Required fields note */}
+          <p style={{ fontSize: '11px', color: colors.textMuted, marginTop: '12px', textAlign: 'center' }}>
+            <span style={{ color: '#ef4444', fontWeight: 700 }}>*</span> {t('Required fields')}
+          </p>
         </form>
 
         <p style={{
-          textAlign: 'center', marginTop: '24px',
+          textAlign: 'center', marginTop: '16px',
           fontSize: '12px', color: colors.textMuted,
         }}>
           {t('Contact your administrator for access')}
