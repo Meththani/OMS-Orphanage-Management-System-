@@ -5,6 +5,7 @@ const Message = require('../models/Message');
 const BankAccount = require('../models/BankAccount');
 const Income = require('../models/Income');
 const Child = require('../models/Child');
+const InventoryItem = require('../models/InventoryItem');
 const { sendSMS, buildMealSmsText, buildCashDonationSmsText } = require('../services/smsService');
 
 const router = express.Router();
@@ -803,6 +804,18 @@ router.post('/contact', async (req, res) => {
     res.status(201).json({ status: 'success', data: newMessage });
   } catch (err) {
     res.status(400).json({ status: 'error', message: err.message });
+  }
+});
+
+// GET /api/public/stock-needs (public, no auth)
+router.get('/stock-needs', async (req, res) => {
+  try {
+    const items = await InventoryItem.find({ status: { $in: ['out-of-stock', 'low-stock'] } })
+      .select('name category unit status')
+      .sort({ status: 1, name: 1 });
+    res.status(200).json({ status: 'success', data: items });
+  } catch (err) {
+    res.status(500).json({ status: 'error', message: err.message });
   }
 });
 

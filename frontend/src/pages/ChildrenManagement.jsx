@@ -505,10 +505,14 @@ export default function ChildrenManagement() {
                 </div>
               </div>
 
-              <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '4px' }}>
-                {t("Registration ID")}
-              </label>
-              <input style={inputStyle} name="childID" placeholder={t("Registration ID (e.g. Stu-0054)")} value={form.childID} onChange={handleChange} required disabled={isEditing} />
+              {isEditing && (
+                <>
+                  <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '4px' }}>
+                    {t("Registration ID")}
+                  </label>
+                  <input style={inputStyle} name="childID" placeholder={t("Registration ID (e.g. Stu-0054)")} value={form.childID} onChange={handleChange} disabled />
+                </>
+              )}
               
               <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '4px' }}>
                 {t("Full Name")}

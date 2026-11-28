@@ -267,6 +267,29 @@ export default function PublicWebsite({ initialTab = 'home' }) {
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth());
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
   const [calendarLoading, setCalendarLoading] = useState(false);
+  const [stockNeeds, setStockNeeds] = useState([]);
+  const [stockNeedsLoading, setStockNeedsLoading] = useState(false);
+
+  const fetchStockNeeds = async () => {
+    setStockNeedsLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/public/stock-needs`);
+      const json = await res.json();
+      if (json.status === 'success') {
+        setStockNeeds(json.data || []);
+      }
+    } catch (err) {
+      console.error('Error fetching stock needs:', err);
+    } finally {
+      setStockNeedsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'donate') {
+      fetchStockNeeds();
+    }
+  }, [activeTab]);
 
   const fetchBookedMeals = async () => {
     setCalendarLoading(true);
@@ -2763,6 +2786,108 @@ export default function PublicWebsite({ initialTab = 'home' }) {
                   <span>{t('Open Meal Booking Calendar')}</span>
                 </button>
               </div>
+            </div>
+
+            {/* Live Orphanage Stock Needs Section */}
+            <div style={{
+              backgroundColor: charityTheme.bgCard,
+              borderRadius: '20px',
+              padding: '32px',
+              border: `1px solid ${charityTheme.border}`,
+              boxShadow: charityTheme.shadowCard,
+              maxWidth: '1000px',
+              margin: '0 auto 36px',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
+                <div>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: charityTheme.primary, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '4px' }}>
+                    {t('Live Sanctuary Inventory Needs')}
+                  </div>
+                  <h3 style={{ margin: 0, fontSize: '22px', fontWeight: 800, fontFamily: charityTheme.fontHeading, color: charityTheme.textHeading }}>
+                    {t('Items the Orphanage Currently Needs')}
+                  </h3>
+                </div>
+              </div>
+
+              {stockNeedsLoading ? (
+                <div style={{ textAlign: 'center', padding: '24px', color: charityTheme.textMuted, fontSize: '14px' }}>
+                  {t('Loading current item needs...')}
+                </div>
+              ) : stockNeeds.length === 0 ? (
+                <div style={{
+                  padding: '24px',
+                  borderRadius: '14px',
+                  backgroundColor: charityTheme.bgSurface,
+                  border: `1px solid ${charityTheme.border}`,
+                  textAlign: 'center',
+                  color: charityTheme.textMuted,
+                  fontSize: '14px',
+                }}>
+                  {t('All essential supplies are currently well stocked. Thank you for your continued support!')}
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
+                  {/* Group 1: Urgently Needed (out-of-stock) */}
+                  <div style={{
+                    padding: '20px',
+                    borderRadius: '14px',
+                    backgroundColor: '#fff1f2',
+                    border: '1px solid rgba(225, 29, 72, 0.2)',
+                  }}>
+                    <div style={{ fontSize: '13px', fontWeight: 800, color: charityTheme.accentRose, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '12px' }}>
+                      {t('Urgently Needed')}
+                    </div>
+                    {stockNeeds.filter(i => i.status === 'out-of-stock').length === 0 ? (
+                      <div style={{ fontSize: '13px', color: charityTheme.textMuted }}>{t('No out-of-stock items right now.')}</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {stockNeeds.filter(i => i.status === 'out-of-stock').map(item => (
+                          <div key={item._id} style={{
+                            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                            padding: '10px 12px', borderRadius: '10px', backgroundColor: '#ffffff',
+                            border: '1px solid rgba(225, 29, 72, 0.14)',
+                          }}>
+                            <span style={{ fontWeight: 600, fontSize: '14px', color: charityTheme.textHeading }}>{item.name}</span>
+                            <span style={{ fontSize: '12px', fontWeight: 600, color: charityTheme.accentRose, backgroundColor: charityTheme.accentRoseLight, padding: '2px 8px', borderRadius: '6px' }}>
+                              {item.unit}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Group 2: Running Low (low-stock) */}
+                  <div style={{
+                    padding: '20px',
+                    borderRadius: '14px',
+                    backgroundColor: '#fffbeb',
+                    border: '1px solid rgba(241, 156, 56, 0.28)',
+                  }}>
+                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#b45309', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '12px' }}>
+                      {t('Running Low')}
+                    </div>
+                    {stockNeeds.filter(i => i.status === 'low-stock').length === 0 ? (
+                      <div style={{ fontSize: '13px', color: charityTheme.textMuted }}>{t('No low-stock items right now.')}</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {stockNeeds.filter(i => i.status === 'low-stock').map(item => (
+                          <div key={item._id} style={{
+                            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                            padding: '10px 12px', borderRadius: '10px', backgroundColor: '#ffffff',
+                            border: '1px solid rgba(241, 156, 56, 0.22)',
+                          }}>
+                            <span style={{ fontWeight: 600, fontSize: '14px', color: charityTheme.textHeading }}>{item.name}</span>
+                            <span style={{ fontSize: '12px', fontWeight: 600, color: '#b45309', backgroundColor: charityTheme.accentAmberLight, padding: '2px 8px', borderRadius: '6px' }}>
+                              {item.unit}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Direct Bank Wire Transparency Card */}

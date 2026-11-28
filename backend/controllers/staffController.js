@@ -57,6 +57,19 @@ exports.updateStaff = async (req, res) => {
       }
     }
 
+    // Handle email update if provided
+    if (body.email !== undefined) {
+      if (body.email && body.email.trim()) {
+        body.email = body.email.toLowerCase().trim();
+        const existingEmail = await User.findOne({ email: body.email, _id: { $ne: req.params.id } });
+        if (existingEmail) {
+          return res.status(409).json({ status: 'fail', message: 'An account with this email already exists.' });
+        }
+      } else {
+        body.email = undefined; // allow clearing email
+      }
+    }
+
     // Handle password update if provided
     if (body.password) {
       if (body.password.length < 8) {

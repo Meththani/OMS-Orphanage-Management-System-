@@ -2,6 +2,23 @@ const Child = require('../models/Child');
 const MedicalRecord = require('../models/MedicalRecord');
 const EducationRecord = require('../models/EducationRecord');
 
+// Helper: generate a unique child ID like CH-2026-001
+const generateChildID = async () => {
+  const year = new Date().getFullYear();
+  const prefix = `CH-${year}-`;
+  const last = await Child.findOne({ childID: new RegExp(`^${prefix}`) })
+    .sort({ childID: -1 })
+    .select('childID');
+
+  let seq = 1;
+  if (last && last.childID) {
+    const parts = last.childID.split('-');
+    const lastNum = parseInt(parts[parts.length - 1], 10);
+    if (!isNaN(lastNum)) seq = lastNum + 1;
+  }
+  return `${prefix}${String(seq).padStart(3, '0')}`;
+};
+
 // POST /api/children
 exports.createChild = async (req, res) => {
   try {
@@ -16,7 +33,8 @@ exports.createChild = async (req, res) => {
         });
       }
     }
-    const child = await Child.create(req.body);
+    const childID = await generateChildID();
+    const child = await Child.create({ ...req.body, childID });
     res.status(201).json({ status: 'success', data: child });
   } catch (err) {
     res.status(400).json({ status: 'error', message: err.message });

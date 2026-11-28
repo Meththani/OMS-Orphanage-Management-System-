@@ -10,7 +10,7 @@ import ModalCloseButton from '../components/ModalCloseButton';
 import { exportStaffToExcel } from '../utils/excelExport';
 
 const emptyForm = {
-  name: '', username: '', password: '', confirmPassword: '', role: 'staff',
+  name: '', username: '', email: '', password: '', confirmPassword: '', role: 'staff',
   jobRole: '', contactDetails: '', nic: '', DOB: '',
 };
 
@@ -28,7 +28,7 @@ export default function StaffManagement() {
   const [saving, setSaving] = useState(false);
 
   // Field-level errors
-  const [fieldErrors, setFieldErrors] = useState({ name: '', username: '', password: '', phone: '', nic: '', confirmPassword: '', jobRole: '', DOB: '' });
+  const [fieldErrors, setFieldErrors] = useState({ name: '', username: '', email: '', password: '', phone: '', nic: '', confirmPassword: '', jobRole: '', DOB: '' });
 
   // Password visibility
   const [showPassword, setShowPassword] = useState(false);
@@ -144,7 +144,7 @@ export default function StaffManagement() {
     e.preventDefault();
 
     // Validate before submit
-    const newErrors = { name: '', username: '', password: '', phone: '', nic: '', confirmPassword: '', jobRole: '', DOB: '' };
+    const newErrors = { name: '', username: '', email: '', password: '', phone: '', nic: '', confirmPassword: '', jobRole: '', DOB: '' };
     let hasError = false;
 
     if (!form.name.trim()) {
@@ -590,6 +590,20 @@ export default function StaffManagement() {
               </label>
               <input style={inputStyle} name="username" placeholder="Username" value={form.username} onChange={handleChange} required />
               {fieldErrors.username && <div style={errorMsgStyle}>⚠️ {fieldErrors.username}</div>}
+
+              {/* Email (Optional – allows email login) */}
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: colors.textSecondary, marginBottom: '6px', marginTop: '12px' }}>
+                Email Address <span style={{ fontSize: '11px', fontWeight: 400, color: colors.textMuted }}>(Optional — enables email login)</span>
+              </label>
+              <input
+                style={inputStyle}
+                name="email"
+                type="email"
+                placeholder="e.g. staff@example.com"
+                value={form.email}
+                onChange={handleChange}
+              />
+              {fieldErrors.email && <div style={errorMsgStyle}>⚠️ {fieldErrors.email}</div>}
 
               {/* Password */}
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: colors.textSecondary, marginBottom: '6px', marginTop: '12px' }}>

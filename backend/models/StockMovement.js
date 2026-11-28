@@ -25,6 +25,9 @@ const stockMovementSchema = new mongoose.Schema(
     // Quantity moved (always positive; direction determined by type)
     quantity: { type: Number, required: true, min: 1 },
 
+    // Recorded unit for this movement (manual override or item default)
+    unit: { type: String, trim: true },
+
     // For receipt: where did the stock come from?
     supplier: { type: String, trim: true, default: '' },
 

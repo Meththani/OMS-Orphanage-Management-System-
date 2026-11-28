@@ -76,13 +76,13 @@ export default function InventoryManagement() {
 
   /* ── Receive stock (GRN) modal ── */
   const [showReceiveModal, setShowReceiveModal] = useState(false);
-  const [receiveForm, setReceiveForm] = useState({ itemId: '', quantity: '', supplier: '', date: today() });
+  const [receiveForm, setReceiveForm] = useState({ itemId: '', quantity: '', unit: '', supplier: '', date: today() });
   const [receiveSaving, setReceiveSaving] = useState(false);
   const [receiveSuccess, setReceiveSuccess] = useState('');
 
   /* ── Issue stock modal ── */
   const [showIssueModal, setShowIssueModal] = useState(false);
-  const [issueForm, setIssueForm] = useState({ itemId: '', quantity: '', issuedTo: '', purpose: '', date: today() });
+  const [issueForm, setIssueForm] = useState({ itemId: '', quantity: '', unit: '', issuedTo: '', purpose: '', date: today() });
   const [issueSaving, setIssueSaving] = useState(false);
   const [issueSuccess, setIssueSuccess] = useState('');
 
@@ -164,11 +164,12 @@ export default function InventoryManagement() {
       const res = await api.post('/stock-movements/receipt', {
         itemId: receiveForm.itemId,
         quantity: Number(receiveForm.quantity),
+        unit: receiveForm.unit,
         supplier: receiveForm.supplier,
         date: receiveForm.date,
       });
       setReceiveSuccess(`✔ Stock received — GRN: ${res.data.referenceNumber}`);
-      setReceiveForm({ itemId: '', quantity: '', supplier: '', date: today() });
+      setReceiveForm({ itemId: '', quantity: '', unit: '', supplier: '', date: today() });
       loadInventory();
     } catch (err) {
       setError(err.message);
@@ -187,12 +188,13 @@ export default function InventoryManagement() {
       const res = await api.post('/stock-movements/issue', {
         itemId: issueForm.itemId,
         quantity: Number(issueForm.quantity),
+        unit: issueForm.unit,
         issuedTo: issueForm.issuedTo,
         purpose: issueForm.purpose,
         date: issueForm.date,
       });
       setIssueSuccess(`✔ Stock issued — Ref: ${res.data.referenceNumber}`);
-      setIssueForm({ itemId: '', quantity: '', issuedTo: '', purpose: '', date: today() });
+      setIssueForm({ itemId: '', quantity: '', unit: '', issuedTo: '', purpose: '', date: today() });
       loadInventory();
     } catch (err) {
       setError(err.message);
@@ -379,12 +381,14 @@ export default function InventoryManagement() {
                         <Badge text={item.status.replace('-', ' ')} color={statusColor(item.status)} bg={statusGlow(item.status)} />
                       </td>
                       <td style={tdStyle}>
-                        <button
-                          onClick={() => { setEditingItem(item); setEditQty(item.quantity.toString()); }}
-                          style={{ ...buttonSecondary, display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 12px', fontSize: '12px' }}
-                        >
-                          <Edit2 size={12} /> Edit Qty
-                        </button>
+                        {user?.role === 'admin' && (
+                          <button
+                            onClick={() => { setEditingItem(item); setEditQty(item.quantity.toString()); }}
+                            style={{ ...buttonSecondary, display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 12px', fontSize: '12px' }}
+                          >
+                            <Edit2 size={12} /> {t("Edit Qty")}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -520,7 +524,7 @@ export default function InventoryManagement() {
                             <td style={tdStyle}><span style={{ fontFamily: 'monospace', fontSize: '12px', color: colors.success, fontWeight: 700 }}>{m.referenceNumber}</span></td>
                             <td style={tdStyle}>{new Date(m.date).toLocaleDateString()}</td>
                             <td style={{ ...tdStyle, fontWeight: 600 }}>{m.itemId?.name || '—'}</td>
-                            <td style={{ ...tdStyle, color: colors.success, fontWeight: 700 }}>+{m.quantity} {m.itemId?.unit}</td>
+                            <td style={{ ...tdStyle, color: colors.success, fontWeight: 700 }}>+{m.quantity} {m.unit || m.itemId?.unit}</td>
                             <td style={tdStyle}>{m.supplier || '—'}</td>
                             <td style={tdStyle}>{m.recordedByName || '—'}</td>
                             <td style={tdStyle}>{m.stockAfter} {m.itemId?.unit}</td>
@@ -561,7 +565,7 @@ export default function InventoryManagement() {
                             <td style={tdStyle}><span style={{ fontFamily: 'monospace', fontSize: '12px', color: colors.warning, fontWeight: 700 }}>{m.referenceNumber}</span></td>
                             <td style={tdStyle}>{new Date(m.date).toLocaleDateString()}</td>
                             <td style={{ ...tdStyle, fontWeight: 600 }}>{m.itemId?.name || '—'}</td>
-                            <td style={{ ...tdStyle, color: colors.warning, fontWeight: 700 }}>−{m.quantity} {m.itemId?.unit}</td>
+                            <td style={{ ...tdStyle, color: colors.warning, fontWeight: 700 }}>−{m.quantity} {m.unit || m.itemId?.unit}</td>
                             <td style={tdStyle}>{m.issuedTo || '—'}</td>
                             <td style={tdStyle}>{m.purpose || '—'}</td>
                             <td style={tdStyle}>{m.recordedByName || '—'}</td>
@@ -731,17 +735,29 @@ export default function InventoryManagement() {
 
             <form onSubmit={handleReceiveStock}>
               <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Item")} *</label>
-              <select style={selectStyle} value={receiveForm.itemId} onChange={(e) => setReceiveForm({ ...receiveForm, itemId: e.target.value })} required>
+              <select
+                style={selectStyle}
+                value={receiveForm.itemId}
+                onChange={(e) => {
+                  const chosen = items.find(i => i._id === e.target.value);
+                  setReceiveForm({ ...receiveForm, itemId: e.target.value, unit: chosen?.unit || '' });
+                }}
+                required
+              >
                 <option value="">— {t("Select item")} —</option>
                 {items.map(i => (
-                  <option key={i._id} value={i._id}>{i.itemNumber ? `[${i.itemNumber}] ` : ''}{i.name} ({i.quantity} {i.unit} {t("in stock")})</option>
+                  <option key={i._id} value={i._id}>{i.name}</option>
                 ))}
               </select>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Quantity Received")} *</label>
                   <input type="number" min="1" style={inputStyle} placeholder="0" value={receiveForm.quantity} onChange={(e) => setReceiveForm({ ...receiveForm, quantity: e.target.value })} required />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Unit")} *</label>
+                  <input style={inputStyle} placeholder={t("kg, boxes, pcs...")} value={receiveForm.unit} onChange={(e) => setReceiveForm({ ...receiveForm, unit: e.target.value })} required />
                 </div>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Date")} *</label>
@@ -795,17 +811,29 @@ export default function InventoryManagement() {
 
             <form onSubmit={handleIssueStock}>
               <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Item")} *</label>
-              <select style={selectStyle} value={issueForm.itemId} onChange={(e) => setIssueForm({ ...issueForm, itemId: e.target.value })} required>
+              <select
+                style={selectStyle}
+                value={issueForm.itemId}
+                onChange={(e) => {
+                  const chosen = items.find(i => i._id === e.target.value);
+                  setIssueForm({ ...issueForm, itemId: e.target.value, unit: chosen?.unit || '' });
+                }}
+                required
+              >
                 <option value="">— {t("Select item")} —</option>
                 {items.filter(i => i.quantity > 0).map(i => (
-                  <option key={i._id} value={i._id}>{i.itemNumber ? `[${i.itemNumber}] ` : ''}{i.name} ({i.quantity} {i.unit} {t("available")})</option>
+                  <option key={i._id} value={i._id}>{i.name}</option>
                 ))}
               </select>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Quantity to Issue")} *</label>
                   <input type="number" min="1" max={selectedIssueItem?.quantity || undefined} style={inputStyle} placeholder="0" value={issueForm.quantity} onChange={(e) => setIssueForm({ ...issueForm, quantity: e.target.value })} required />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Unit")} *</label>
+                  <input style={inputStyle} placeholder={t("kg, boxes, pcs...")} value={issueForm.unit} onChange={(e) => setIssueForm({ ...issueForm, unit: e.target.value })} required />
                 </div>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Date")} *</label>

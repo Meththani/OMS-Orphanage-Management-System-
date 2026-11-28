@@ -44,7 +44,7 @@ export default function DonationsManagement() {
     setLoading(true);
     setError('');
     try {
-      const query = (filter === 'all' || filter === 'donors') ? '' : `?type=${filter}`;
+      const query = filter === 'all' ? '' : `?type=${filter}`;
       const [donationRes, donorRes, childrenRes] = await Promise.all([
         api.get(`/donations${query}`),
         api.get('/donations/donors-list'),
@@ -188,7 +188,7 @@ export default function DonationsManagement() {
     return colors.warningGlow;
   };
 
-  const filterTabs = ['all', 'cash', 'goods', 'meal', 'donors'];
+  const filterTabs = ['all', 'cash', 'goods', 'meal'];
 
   return (
     <div>
@@ -255,68 +255,6 @@ export default function DonationsManagement() {
             }} />
             {t("Loading...")}
           </div>
-        ) : filter === 'donors' ? (
-          donors.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '40px', color: colors.textMuted }}>
-              <div style={{ fontSize: '48px', marginBottom: '12px' }}>👥</div>
-              <p>{t("No donors found.")}</p>
-            </div>
-          ) : (
-            <table style={tableStyle}>
-              <thead>
-                <tr>
-                  <th style={thStyle}>{t("Donor ID")}</th>
-                  <th style={thStyle}>{t("Name")}</th>
-                  <th style={thStyle}>{t("Contact Details")}</th>
-                  <th style={thStyle}>{t("Type")}</th>
-                  <th style={thStyle}>{t("Preference")}</th>
-                  <th style={thStyle}>{t("Total Contributed")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {donors.map((donor) => (
-                  <tr key={donor._id}
-                    style={{ transition: 'background-color 0.15s ease' }}
-                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.02)'}
-                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
-                  >
-                    <td style={{ ...tdStyle, color: colors.textSecondary, fontFamily: 'monospace' }}>
-                      {donor.donorID}
-                    </td>
-                    <td style={{ ...tdStyle, color: colors.text, fontWeight: 600 }}>
-                      {donor.name}
-                    </td>
-                    <td style={tdStyle}>
-                      <div style={{ fontSize: '13px', color: colors.text }}>{donor.email}</div>
-                      <div style={{ fontSize: '11px', color: colors.textMuted, marginTop: '2px' }}>{donor.contactDetails}</div>
-                    </td>
-                    <td style={tdStyle}>
-                      <span style={{
-                        padding: '4px 8px', borderRadius: '6px',
-                        background: donor.type === 'individual' ? colors.successGlow : colors.primaryGlow,
-                        color: donor.type === 'individual' ? colors.success : colors.primary,
-                        fontWeight: 600, fontSize: '11px', textTransform: 'capitalize'
-                      }}>
-                        {donor.type}
-                      </span>
-                    </td>
-                    <td style={tdStyle}>
-                      <span style={{
-                        padding: '4px 8px', borderRadius: '6px',
-                        background: colors.warningGlow, color: colors.warning,
-                        fontWeight: 600, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em'
-                      }}>
-                        {donor.preference || 'N/A'}
-                      </span>
-                    </td>
-                    <td style={{ ...tdStyle, color: colors.success, fontWeight: 700, fontSize: '14px' }}>
-                      LKR {donor.totalDonated?.toLocaleString() || 0}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )
         ) : donations.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px', color: colors.textMuted }}>
             <div style={{ fontSize: '48px', marginBottom: '12px' }}>💝</div>
@@ -703,10 +641,6 @@ export default function DonationsManagement() {
                     <div>
                       <div style={{ fontSize: '11px', color: colors.textMuted, marginBottom: '2px' }}>{t("Contact Details")}</div>
                       <div style={{ fontSize: '13px', color: colors.text }}>{selectedDonation.donorID?.contactDetails || 'N/A'}</div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '11px', color: colors.textMuted, marginBottom: '2px' }}>{t("Donor Type")}</div>
-                      <div style={{ fontSize: '12px', fontWeight: 600, color: colors.primary, textTransform: 'capitalize' }}>{t(selectedDonation.donorID?.type || 'individual')}</div>
                     </div>
                   </div>
                 </div>
