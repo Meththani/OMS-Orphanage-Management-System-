@@ -19,11 +19,29 @@ const generateChildID = async () => {
   return `${prefix}${String(seq).padStart(3, '0')}`;
 };
 
+// Helper: build estimated DOB from age in years (0-18)
+const dobFromEstimatedAge = (estimatedAge) => {
+  const ageNum = Number(estimatedAge);
+  if (isNaN(ageNum) || ageNum < 0) return null;
+  const approxYear = new Date().getFullYear() - Math.floor(ageNum);
+  return new Date(`${approxYear}-01-01`);
+};
+
 // POST /api/children
 exports.createChild = async (req, res) => {
   try {
-    if (req.body.DOB) {
-      const birthYear = new Date(req.body.DOB).getFullYear();
+    const payload = { ...req.body };
+
+    if (!payload.DOB && payload.estimatedAge !== undefined && payload.estimatedAge !== '') {
+      const approxDob = dobFromEstimatedAge(payload.estimatedAge);
+      if (approxDob) {
+        payload.DOB = approxDob;
+        payload.isDobEstimated = true;
+      }
+    }
+
+    if (payload.DOB) {
+      const birthYear = new Date(payload.DOB).getFullYear();
       const currentYear = new Date().getFullYear();
       const age = currentYear - birthYear;
       if (age > 18) {
@@ -33,8 +51,22 @@ exports.createChild = async (req, res) => {
         });
       }
     }
+
     const childID = await generateChildID();
-    const child = await Child.create({ ...req.body, childID });
+
+    if (payload.isNameUnknown || !String(payload.name || '').trim()) {
+      payload.isNameUnknown = true;
+      if (!String(payload.name || '').trim()) {
+        const prefix = payload.gender === 'female' ? 'Unnamed Girl' : payload.gender === 'male' ? 'Unnamed Boy' : 'Unnamed Child';
+        payload.name = `${prefix} (${childID})`;
+      }
+      if (!payload.admissionDate) {
+        payload.admissionDate = new Date();
+      }
+    }
+
+    delete payload.estimatedAge;
+    const child = await Child.create({ ...payload, childID });
     res.status(201).json({ status: 'success', data: child });
   } catch (err) {
     res.status(400).json({ status: 'error', message: err.message });
@@ -74,8 +106,18 @@ exports.getChild = async (req, res) => {
 // PATCH /api/children/:id
 exports.updateChild = async (req, res) => {
   try {
-    if (req.body.DOB) {
-      const birthYear = new Date(req.body.DOB).getFullYear();
+    const payload = { ...req.body };
+
+    if (!payload.DOB && payload.estimatedAge !== undefined && payload.estimatedAge !== '') {
+      const approxDob = dobFromEstimatedAge(payload.estimatedAge);
+      if (approxDob) {
+        payload.DOB = approxDob;
+        payload.isDobEstimated = true;
+      }
+    }
+
+    if (payload.DOB) {
+      const birthYear = new Date(payload.DOB).getFullYear();
       const currentYear = new Date().getFullYear();
       const age = currentYear - birthYear;
       if (age > 18) {
@@ -85,7 +127,18 @@ exports.updateChild = async (req, res) => {
         });
       }
     }
-    const child = await Child.findByIdAndUpdate(req.params.id, req.body, {
+
+    if (payload.isNameUnknown && !String(payload.name || '').trim()) {
+      const existing = await Child.findById(req.params.id).select('childID gender');
+      if (existing) {
+        const g = payload.gender || existing.gender;
+        const prefix = g === 'female' ? 'Unnamed Girl' : g === 'male' ? 'Unnamed Boy' : 'Unnamed Child';
+        payload.name = `${prefix} (${existing.childID})`;
+      }
+    }
+
+    delete payload.estimatedAge;
+    const child = await Child.findByIdAndUpdate(req.params.id, payload, {
       new: true,
       runValidators: true,
     });

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/apiClient';
 import { useLanguage } from '../context/LanguageContext';
 import { colors, cardStyle, buttonPrimary, buttonSecondary, inputStyle, selectStyle, tableStyle, thStyle, tdStyle, modalOverlay, modalBox } from '../styles';
-import { Plus, Calendar, FileSpreadsheet } from 'lucide-react';
+import { Plus, Calendar, FileSpreadsheet, FileText, Landmark, User, CreditCard, Receipt } from 'lucide-react';
 import ModalCloseButton from '../components/ModalCloseButton';
 import { formatWithCommas } from '../utils/numberFormat';
 import { exportIncomeToExcel } from '../utils/excelExport';
@@ -18,6 +18,7 @@ export default function IncomeManagement() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [showModal, setShowModal] = useState(false);
+  const [selectedIncome, setSelectedIncome] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({ amount: '', refReceipt: '', customCategory: '' });
@@ -298,8 +299,9 @@ export default function IncomeManagement() {
             </thead>
             <tbody>
               {incomes.map((inc) => (
-                <tr key={inc._id} style={{ transition: 'background-color 0.15s ease' }}
-                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.02)'}
+                <tr key={inc._id} style={{ transition: 'background-color 0.15s ease', cursor: 'pointer' }}
+                  onClick={() => setSelectedIncome(inc)}
+                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(29,112,184,0.04)'}
                   onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                 >
                   <td style={{ ...tdStyle, color: colors.text }}>
@@ -338,6 +340,7 @@ export default function IncomeManagement() {
                           download={inc.proofOfReceipt.fileName}
                           target="_blank"
                           rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
                           style={{ fontSize: '11px', color: colors.primary, textDecoration: 'underline', fontWeight: 'bold', cursor: 'pointer' }}
                         >
                           View Receipt 📄
@@ -351,6 +354,137 @@ export default function IncomeManagement() {
           </table>
         )}
       </div>
+
+      {/* Income Full Details Modal */}
+      {selectedIncome && (
+        <div style={modalOverlay} onClick={() => setSelectedIncome(null)}>
+          <div style={{ ...modalBox, width: '560px', maxWidth: '95vw' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', paddingBottom: '12px', borderBottom: `1px solid ${colors.border}` }}>
+              <div>
+                <h2 style={{ margin: 0, color: colors.text, fontSize: '20px', fontFamily: "'Outfit', sans-serif", display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <FileText size={18} color={colors.success} /> {t("Income Record Details")}
+                </h2>
+                <div style={{ fontSize: '12px', color: colors.textMuted, marginTop: '3px' }}>
+                  {new Date(selectedIncome.date).toLocaleString()}
+                </div>
+              </div>
+              <ModalCloseButton onClick={() => setSelectedIncome(null)} />
+            </div>
+
+            <div style={{
+              padding: '16px',
+              borderRadius: '12px',
+              backgroundColor: colors.successGlow,
+              border: '1px solid rgba(16,185,129,0.25)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '16px',
+            }}>
+              <div>
+                <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: colors.success, letterSpacing: '0.05em' }}>
+                  {selectedIncome.category}
+                </div>
+                <div style={{ fontSize: '24px', fontWeight: 800, color: colors.text, marginTop: '4px', fontFamily: "'Outfit', sans-serif" }}>
+                  LKR {Number(selectedIncome.amount || 0).toLocaleString()}
+                </div>
+              </div>
+              <span style={{
+                padding: '4px 10px', borderRadius: '6px', backgroundColor: '#fff',
+                color: colors.success, fontSize: '11px', fontWeight: 700, textTransform: 'capitalize',
+                border: '1px solid rgba(16,185,129,0.2)'
+              }}>
+                {selectedIncome.paymentMethod?.replace('_', ' ') || 'N/A'}
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+              <div style={{ padding: '12px', borderRadius: '10px', backgroundColor: colors.surface, border: `1px solid ${colors.border}` }}>
+                <div style={{ fontSize: '11px', color: colors.textMuted, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <User size={12} /> {t("Donor / Source")}
+                </div>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: colors.text, marginTop: '4px' }}>
+                  {selectedIncome.donor || 'Anonymous'}
+                </div>
+              </div>
+
+              <div style={{ padding: '12px', borderRadius: '10px', backgroundColor: colors.surface, border: `1px solid ${colors.border}` }}>
+                <div style={{ fontSize: '11px', color: colors.textMuted, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <Receipt size={12} /> {t("Receipt / Reference")}
+                </div>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: colors.primary, fontFamily: 'monospace', marginTop: '4px', wordBreak: 'break-all' }}>
+                  {selectedIncome.refReceipt || 'N/A'}
+                </div>
+              </div>
+
+              <div style={{ padding: '12px', borderRadius: '10px', backgroundColor: colors.surface, border: `1px solid ${colors.border}` }}>
+                <div style={{ fontSize: '11px', color: colors.textMuted, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <Landmark size={12} /> {t("Bank Account")}
+                </div>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: colors.text, marginTop: '4px' }}>
+                  {selectedIncome.bankAccount
+                    ? `${selectedIncome.bankAccount.bankName ? `${selectedIncome.bankAccount.bankName} - ` : ''}${selectedIncome.bankAccount.accountName}`
+                    : 'General Balance'}
+                </div>
+                {selectedIncome.bankAccount?.accountNumber && (
+                  <div style={{ fontSize: '11px', color: colors.textMuted, marginTop: '2px' }}>
+                    Acc: {selectedIncome.bankAccount.accountNumber}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ padding: '12px', borderRadius: '10px', backgroundColor: colors.surface, border: `1px solid ${colors.border}` }}>
+                <div style={{ fontSize: '11px', color: colors.textMuted, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <CreditCard size={12} /> {t("Payment Method")}
+                </div>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: colors.text, marginTop: '4px', textTransform: 'capitalize' }}>
+                  {selectedIncome.paymentMethod?.replace('_', ' ') || 'N/A'}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ padding: '12px 14px', borderRadius: '10px', backgroundColor: colors.surface, border: `1px solid ${colors.border}`, marginBottom: '16px' }}>
+              <div style={{ fontSize: '11px', color: colors.textMuted, fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>
+                {t("Full Description")}
+              </div>
+              <div style={{ fontSize: '13px', color: colors.text, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+                {selectedIncome.description ||
+                  `Income of LKR ${Number(selectedIncome.amount || 0).toLocaleString()} recorded under "${selectedIncome.category}" from ${selectedIncome.donor || 'Anonymous'} via ${selectedIncome.paymentMethod?.replace('_', ' ') || 'N/A'}${selectedIncome.bankAccount?.accountName ? ` into ${selectedIncome.bankAccount.accountName}` : ''}${selectedIncome.refReceipt ? ` (Ref: ${selectedIncome.refReceipt})` : ''}.`}
+              </div>
+            </div>
+
+            {selectedIncome.proofOfReceipt?.fileData && (
+              <div style={{ padding: '12px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, marginBottom: '16px' }}>
+                <div style={{ fontSize: '11px', color: colors.textMuted, fontWeight: 700, textTransform: 'uppercase', marginBottom: '8px' }}>
+                  {t("Attached Receipt / Proof")}
+                </div>
+                {selectedIncome.proofOfReceipt.fileType?.startsWith('image/') && (
+                  <img
+                    src={selectedIncome.proofOfReceipt.fileData}
+                    alt={selectedIncome.proofOfReceipt.fileName || 'Receipt'}
+                    style={{ maxWidth: '100%', maxHeight: '220px', borderRadius: '8px', display: 'block', marginBottom: '8px', border: `1px solid ${colors.border}` }}
+                  />
+                )}
+                <a
+                  href={selectedIncome.proofOfReceipt.fileData}
+                  download={selectedIncome.proofOfReceipt.fileName || 'income-receipt'}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ fontSize: '12px', color: colors.primary, fontWeight: 700, textDecoration: 'underline' }}
+                >
+                  📥 {t("Download Receipt")} ({selectedIncome.proofOfReceipt.fileName || 'File'})
+                </a>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="button" style={buttonSecondary} onClick={() => setSelectedIncome(null)}>
+                {t("Close")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Record Income Modal */}
       {showModal && (

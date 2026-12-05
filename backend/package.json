@@ -12,6 +12,10 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
+    "express-mongo-sanitize": "^2.2.0",
+    "express-rate-limit": "^8.7.3",
+    "helmet": "^8.3.0",
+    "hpp": "^0.2.3",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.3.1",
     "node-cron": "^4.6.0",
@@ -19,7 +23,6 @@
     "twilio": "^6.1.0"
   },
   "devDependencies": {
-    "mongodb-memory-server": "^9.1.8",
     "nodemon": "^3.1.0"
   }
 }

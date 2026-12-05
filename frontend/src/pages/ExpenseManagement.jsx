@@ -3,7 +3,7 @@ import { api } from '../api/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { colors, cardStyle, buttonPrimary, buttonSecondary, inputStyle, selectStyle, tableStyle, thStyle, tdStyle, modalOverlay, modalBox } from '../styles';
-import { Plus, Calendar, FileSpreadsheet } from 'lucide-react';
+import { Plus, Calendar, FileSpreadsheet, FileText, Landmark, User, Receipt } from 'lucide-react';
 import ModalCloseButton from '../components/ModalCloseButton';
 import { formatWithCommas } from '../utils/numberFormat';
 import { exportExpensesToExcel } from '../utils/excelExport';
@@ -14,6 +14,7 @@ export default function ExpenseManagement() {
   const { user } = useAuth();
   const { t } = useLanguage();
   const isStaff = user?.role === 'staff';
+  const canRecordExpense = user?.role === 'accountant' || user?.role === 'staff';
   const [expenses, setExpenses] = useState([]);
   const [incomes, setIncomes] = useState([]);
   const [bankAccounts, setBankAccounts] = useState([]);
@@ -21,6 +22,7 @@ export default function ExpenseManagement() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [showModal, setShowModal] = useState(false);
+  const [selectedExpense, setSelectedExpense] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({ amount: '', referenceReceipt: '', customCategory: '' });
@@ -214,9 +216,11 @@ export default function ExpenseManagement() {
           >
             <FileSpreadsheet size={16} color={colors.primary} /> {t("Export to Excel")}
           </button>
-          <button style={buttonPrimary} onClick={openModal}>
-            <Plus size={16} style={{ marginRight: '6px' }} /> {t("Record Expense")}
-          </button>
+          {canRecordExpense && (
+            <button style={buttonPrimary} onClick={openModal}>
+              <Plus size={16} style={{ marginRight: '6px' }} /> {t("Record Expense")}
+            </button>
+          )}
         </div>
       </div>
 
@@ -310,8 +314,9 @@ export default function ExpenseManagement() {
             </thead>
             <tbody>
               {expenses.map((exp) => (
-                <tr key={exp._id} style={{ transition: 'background-color 0.15s ease' }}
-                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.02)'}
+                <tr key={exp._id} style={{ transition: 'background-color 0.15s ease', cursor: 'pointer' }}
+                  onClick={() => setSelectedExpense(exp)}
+                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(29,112,184,0.04)'}
                   onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                 >
                   <td style={{ ...tdStyle, color: colors.text }}>
@@ -329,7 +334,9 @@ export default function ExpenseManagement() {
                       {exp.category}
                     </span>
                   </td>
-                  <td style={{ ...tdStyle, color: colors.textSecondary }}>{exp.description}</td>
+                  <td style={{ ...tdStyle, color: colors.textSecondary, maxWidth: '240px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={exp.description}>
+                    {exp.description}
+                  </td>
                   <td style={{ ...tdStyle, color: colors.text, fontWeight: 700 }}>
                     LKR {exp.amount?.toLocaleString()}
                   </td>
@@ -346,6 +353,7 @@ export default function ExpenseManagement() {
                           download={exp.proofOfReceipt.fileName}
                           target="_blank"
                           rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
                           style={{ fontSize: '11px', color: colors.primary, textDecoration: 'underline', fontWeight: 'bold', cursor: 'pointer' }}
                         >
                           View Receipt 📄
@@ -359,6 +367,122 @@ export default function ExpenseManagement() {
           </table>
         )}
       </div>
+
+      {/* Expense Full Details Modal */}
+      {selectedExpense && (
+        <div style={modalOverlay} onClick={() => setSelectedExpense(null)}>
+          <div style={{ ...modalBox, width: '560px', maxWidth: '95vw' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', paddingBottom: '12px', borderBottom: `1px solid ${colors.border}` }}>
+              <div>
+                <h2 style={{ margin: 0, color: colors.text, fontSize: '20px', fontFamily: "'Outfit', sans-serif", display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <FileText size={18} color={colors.danger} /> {t("Expense Record Details")}
+                </h2>
+                <div style={{ fontSize: '12px', color: colors.textMuted, marginTop: '3px' }}>
+                  {new Date(selectedExpense.date).toLocaleString()}
+                </div>
+              </div>
+              <ModalCloseButton onClick={() => setSelectedExpense(null)} />
+            </div>
+
+            <div style={{
+              padding: '16px',
+              borderRadius: '12px',
+              backgroundColor: colors.dangerGlow,
+              border: '1px solid rgba(239,68,68,0.25)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '16px',
+            }}>
+              <div>
+                <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: colors.danger, letterSpacing: '0.05em' }}>
+                  {selectedExpense.category}
+                </div>
+                <div style={{ fontSize: '24px', fontWeight: 800, color: colors.text, marginTop: '4px', fontFamily: "'Outfit', sans-serif" }}>
+                  LKR {Number(selectedExpense.amount || 0).toLocaleString()}
+                </div>
+              </div>
+              <span style={{
+                padding: '4px 10px', borderRadius: '6px', backgroundColor: '#fff',
+                color: colors.danger, fontSize: '11px', fontWeight: 700,
+                border: '1px solid rgba(239,68,68,0.2)'
+              }}>
+                {t("Expense")}
+              </span>
+            </div>
+
+            <div style={{ padding: '14px', borderRadius: '10px', backgroundColor: colors.surface, border: `1px solid ${colors.border}`, marginBottom: '16px' }}>
+              <div style={{ fontSize: '11px', color: colors.textMuted, fontWeight: 700, textTransform: 'uppercase', marginBottom: '6px' }}>
+                {t("Full Description")}
+              </div>
+              <div style={{ fontSize: '13.5px', color: colors.text, lineHeight: 1.55, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                {selectedExpense.description || 'No description provided.'}
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+              <div style={{ padding: '12px', borderRadius: '10px', backgroundColor: colors.surface, border: `1px solid ${colors.border}` }}>
+                <div style={{ fontSize: '11px', color: colors.textMuted, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <User size={12} /> {t("Recorded By (Staff)")}
+                </div>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: colors.text, marginTop: '4px' }}>
+                  {selectedExpense.staffName || 'N/A'}
+                </div>
+              </div>
+
+              <div style={{ padding: '12px', borderRadius: '10px', backgroundColor: colors.surface, border: `1px solid ${colors.border}` }}>
+                <div style={{ fontSize: '11px', color: colors.textMuted, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <Receipt size={12} /> {t("Receipt / Reference")}
+                </div>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: colors.primary, fontFamily: 'monospace', marginTop: '4px', wordBreak: 'break-all' }}>
+                  {selectedExpense.referenceReceipt || 'N/A'}
+                </div>
+              </div>
+
+              <div style={{ padding: '12px', borderRadius: '10px', backgroundColor: colors.surface, border: `1px solid ${colors.border}`, gridColumn: '1 / -1' }}>
+                <div style={{ fontSize: '11px', color: colors.textMuted, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <Landmark size={12} /> {t("Bank Account")}
+                </div>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: colors.text, marginTop: '4px' }}>
+                  {selectedExpense.bankAccount
+                    ? `${selectedExpense.bankAccount.bankName ? `${selectedExpense.bankAccount.bankName} - ` : ''}${selectedExpense.bankAccount.accountName}${selectedExpense.bankAccount.accountNumber ? ` (${selectedExpense.bankAccount.accountNumber})` : ''}`
+                    : 'Cash In Hand'}
+                </div>
+              </div>
+            </div>
+
+            {selectedExpense.proofOfReceipt?.fileData && (
+              <div style={{ padding: '12px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, marginBottom: '16px' }}>
+                <div style={{ fontSize: '11px', color: colors.textMuted, fontWeight: 700, textTransform: 'uppercase', marginBottom: '8px' }}>
+                  {t("Attached Receipt / Proof")}
+                </div>
+                {selectedExpense.proofOfReceipt.fileType?.startsWith('image/') && (
+                  <img
+                    src={selectedExpense.proofOfReceipt.fileData}
+                    alt={selectedExpense.proofOfReceipt.fileName || 'Receipt'}
+                    style={{ maxWidth: '100%', maxHeight: '220px', borderRadius: '8px', display: 'block', marginBottom: '8px', border: `1px solid ${colors.border}` }}
+                  />
+                )}
+                <a
+                  href={selectedExpense.proofOfReceipt.fileData}
+                  download={selectedExpense.proofOfReceipt.fileName || 'expense-receipt'}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ fontSize: '12px', color: colors.primary, fontWeight: 700, textDecoration: 'underline' }}
+                >
+                  📥 {t("Download Receipt")} ({selectedExpense.proofOfReceipt.fileName || 'File'})
+                </a>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="button" style={buttonSecondary} onClick={() => setSelectedExpense(null)}>
+                {t("Close")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Record Expense Modal */}
       {showModal && (

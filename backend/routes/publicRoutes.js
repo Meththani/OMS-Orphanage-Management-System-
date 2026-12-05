@@ -6,7 +6,13 @@ const BankAccount = require('../models/BankAccount');
 const Income = require('../models/Income');
 const Child = require('../models/Child');
 const InventoryItem = require('../models/InventoryItem');
-const { sendSMS, buildMealSmsText, buildCashDonationSmsText } = require('../services/smsService');
+const {
+  ORPHANAGE_NAME,
+  sendSMS,
+  buildMealSmsText,
+  buildCashDonationSmsText,
+  buildBankSlipPendingSmsText,
+} = require('../services/smsService');
 
 const router = express.Router();
 
@@ -38,6 +44,9 @@ router.post('/create-checkout-session', async (req, res) => {
             preference: 'cash',
             totalDonated: 0,
           });
+        } else if (contactDetails && contactDetails !== 'N/A' && contactDetails !== donor.contactDetails) {
+          donor.contactDetails = contactDetails;
+          await donor.save();
         }
 
         const donation = await CashDonation.create({
@@ -67,6 +76,19 @@ router.post('/create-checkout-session', async (req, res) => {
           defaultAccount.balance += Number(amount);
           await defaultAccount.save();
         }
+
+        if (contactDetails && contactDetails !== 'N/A') {
+          try {
+            const smsMsg = buildCashDonationSmsText({
+              donorName: name,
+              amount: Number(amount),
+              donationId: donation.donationID,
+            });
+            await sendSMS({ to: contactDetails, message: smsMsg });
+          } catch (smsErr) {
+            console.warn('Could not send mock cash donation SMS:', smsErr.message);
+          }
+        }
       } catch (dbErr) {
         console.error('Mock DB update error:', dbErr.message);
       }
@@ -87,7 +109,7 @@ router.post('/create-checkout-session', async (req, res) => {
             currency: 'lkr',
             product_data: {
               name: 'Orphanage Cash Donation',
-              description: 'General Expenses Fund Donation - Hope Haven Orphanage',
+              description: `General Expenses Fund Donation - ${ORPHANAGE_NAME}`,
             },
             unit_amount: Math.round(Number(amount) * 100), // Stripe expects amount in cents
           },
@@ -113,15 +135,39 @@ router.post('/create-checkout-session', async (req, res) => {
   }
 });
 
+// Helper to build meal booking confirmation / receipt SMS
+const buildMealBookingConfirmationSms = ({
+  name,
+  mealType,
+  quantity,
+  mealDateFormatted,
+  amount,
+  donationId,
+  isBringYourOwn,
+  isOnline,
+}) => {
+  if (isBringYourOwn) {
+    return isOnline
+      ? `CONFIRMATION: Dear ${name}, your Bring Your Own ${mealType} booking for ${quantity} kids on ${mealDateFormatted} is confirmed! Refundable confirmation deposit of LKR ${Number(amount).toLocaleString()} received (Ref: ${donationId}). Note: This deposit is 100% refunded when you arrive and donate the meal. Thank you! - ${ORPHANAGE_NAME}`
+      : `RECEIPT RECEIVED: Dear ${name}, we received your bank transfer slip for your Bring Your Own ${mealType} booking on ${mealDateFormatted} (Ref: ${donationId}). We are checking your receipt and will inform you later once verified. Thank you! - ${ORPHANAGE_NAME}`;
+  }
+  return isOnline
+    ? `CONFIRMATION: Dear ${name}, your ${mealType} meal sponsorship for ${quantity} kids on ${mealDateFormatted} is confirmed! Full payment of LKR ${Number(amount).toLocaleString()} received (Ref: ${donationId}). Thank you for supporting our children! - ${ORPHANAGE_NAME}`
+    : `RECEIPT RECEIVED: Dear ${name}, we received your bank transfer slip for your ${mealType} meal sponsorship on ${mealDateFormatted} (Ref: ${donationId}). We are checking your receipt and will inform you later once verified. Thank you! - ${ORPHANAGE_NAME}`;
+};
+
 // POST /api/public/create-meal-checkout-session
 router.post('/create-meal-checkout-session', async (req, res) => {
   try {
     const {
       name, email, contactDetails, mealDate, mealType, quantity, occasion,
-      menuPackage, dietaryNotes, advanceAmount, totalAmount
+      menuPackage, dietaryNotes, mealDonationType, donorCooksMenu, estimatedCost, advanceAmount, totalAmount
     } = req.body;
 
-    if (!name || !email || !mealDate || !mealType || !quantity || !advanceAmount) {
+    const isBringYourOwn = mealDonationType === 'bringyourown';
+    const payAmount = isBringYourOwn ? Number(advanceAmount) : Number(totalAmount || estimatedCost || advanceAmount);
+
+    if (!name || !email || !mealDate || !mealType || !quantity || !payAmount || payAmount <= 0) {
       return res.status(400).json({ status: 'fail', message: 'Missing required meal checkout fields.' });
     }
 
@@ -170,31 +216,36 @@ router.post('/create-meal-checkout-session', async (req, res) => {
         quantity: Number(quantity),
         status: 'received',
         occasion,
+        mealDonationType: isBringYourOwn ? 'bringyourown' : 'sponsor',
         menuPackage: menuPackage || 'standard',
+        donorCooksMenu: isBringYourOwn ? (donorCooksMenu || '') : '',
+        estimatedCost: isBringYourOwn ? 0 : payAmount,
         dietaryNotes,
-        advanceAmount: Number(advanceAmount),
-        totalAmount: Number(totalAmount || advanceAmount),
+        advanceAmount: isBringYourOwn ? payAmount : 0,
+        totalAmount: payAmount,
         advancePaymentMethod: 'online',
         advanceStatus: 'received',
         receiptRef,
-        notes: `Meal Sponsorship (${mealType}) with Advance Payment paid online. Occasion: ${occasion || 'N/A'}`,
+        notes: isBringYourOwn
+          ? `Bring Your Own Meal (${mealType}) with refundable deposit paid online. Occasion: ${occasion || 'N/A'}`
+          : `Center-Prepared Meal Sponsorship (${mealType}) paid in full online. Occasion: ${occasion || 'N/A'}`,
       });
 
-      donor.totalDonated += Number(advanceAmount);
+      donor.totalDonated += payAmount;
       await donor.save();
 
       const defaultAccount = await BankAccount.findOne();
       if (defaultAccount) {
         await Income.create({
-          category: 'Meal Advance Donation',
-          amount: Number(advanceAmount),
+          category: isBringYourOwn ? 'Meal Advance Donation' : 'Meal Sponsorship',
+          amount: payAmount,
           paymentMethod: 'online',
           donor: name,
           refReceipt: receiptRef,
           bankAccount: defaultAccount._id,
         });
 
-        defaultAccount.balance += Number(advanceAmount);
+        defaultAccount.balance += payAmount;
         await defaultAccount.save();
       }
 
@@ -203,7 +254,16 @@ router.post('/create-meal-checkout-session', async (req, res) => {
           const mealDateFormatted = new Date(donation.mealDate).toLocaleDateString(undefined, {
             weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
           });
-          const smsText = `CONFIRMATION: Dear ${name}, your ${mealType} reservation for ${quantity} kids on ${mealDateFormatted} is confirmed! Refundable confirmation deposit of LKR ${Number(advanceAmount).toLocaleString()} received (Ref: ${donation.donationID}). Note: This deposit is 100% refunded when you arrive and donate the meal. Thank you! - Hope Haven`;
+          const smsText = buildMealBookingConfirmationSms({
+            name,
+            mealType,
+            quantity,
+            mealDateFormatted,
+            amount: payAmount,
+            donationId: donation.donationID,
+            isBringYourOwn,
+            isOnline: true,
+          });
           await sendSMS({ to: contactDetails, message: smsText });
         } catch (smsErr) {
           console.warn('Could not send meal advance SMS:', smsErr.message);
@@ -212,7 +272,7 @@ router.post('/create-meal-checkout-session', async (req, res) => {
 
       return res.status(200).json({ 
         status: 'success', 
-        url: `${baseUrl}/?status=meal_success&amount=${advanceAmount}&mealDate=${mealDate}&mealType=${mealType}` 
+        url: `${baseUrl}/?status=meal_success&amount=${payAmount}&mealDate=${mealDate}&mealType=${mealType}&mealDonationType=${isBringYourOwn ? 'bringyourown' : 'sponsor'}` 
       });
     }
 
@@ -224,10 +284,14 @@ router.post('/create-meal-checkout-session', async (req, res) => {
           price_data: {
             currency: 'lkr',
             product_data: {
-              name: `Refundable Confirmation Deposit (${mealType.toUpperCase()})`,
-              description: `100% Refundable confirmation deposit for ${quantity} kids on ${mealDate}. Refunded on arrival.`,
+              name: isBringYourOwn
+                ? `Refundable Confirmation Deposit (${mealType.toUpperCase()})`
+                : `Meal Sponsorship - Center Prepared (${mealType.toUpperCase()})`,
+              description: isBringYourOwn
+                ? `100% Refundable confirmation deposit for ${quantity} kids on ${mealDate}. Refunded on arrival.`
+                : `Full estimated meal sponsorship for ${quantity} kids on ${mealDate}. Prepared by orphanage kitchen.`,
             },
-            unit_amount: Math.round(Number(advanceAmount) * 100),
+            unit_amount: Math.round(payAmount * 100),
           },
           quantity: 1,
         },
@@ -236,6 +300,8 @@ router.post('/create-meal-checkout-session', async (req, res) => {
       customer_email: email.toLowerCase(),
       metadata: {
         type: 'meal',
+        mealDonationType: isBringYourOwn ? 'bringyourown' : 'sponsor',
+        donorCooksMenu: isBringYourOwn ? (donorCooksMenu || '') : '',
         donorName: name,
         donorEmail: email.toLowerCase(),
         contactDetails: contactDetails || 'N/A',
@@ -245,10 +311,11 @@ router.post('/create-meal-checkout-session', async (req, res) => {
         occasion: occasion || '',
         menuPackage: menuPackage || 'standard',
         dietaryNotes: dietaryNotes || '',
-        advanceAmount: String(advanceAmount),
-        totalAmount: String(totalAmount || advanceAmount),
+        estimatedCost: String(isBringYourOwn ? 0 : payAmount),
+        advanceAmount: String(isBringYourOwn ? payAmount : 0),
+        totalAmount: String(payAmount),
       },
-      success_url: `${baseUrl}/?status=meal_success&amount=${advanceAmount}&mealDate=${mealDate}&mealType=${mealType}&session_id={CHECKOUT_SESSION_ID}`,
+      success_url: `${baseUrl}/?status=meal_success&amount=${payAmount}&mealDate=${mealDate}&mealType=${mealType}&mealDonationType=${isBringYourOwn ? 'bringyourown' : 'sponsor'}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${baseUrl}/?status=cancel`,
     });
 
@@ -301,6 +368,9 @@ router.post('/confirm-checkout-session', async (req, res) => {
         preference: session.metadata.type === 'meal' ? 'meal' : 'cash',
         totalDonated: 0,
       });
+    } else if (contactDetails && contactDetails !== 'N/A' && contactDetails !== donor.contactDetails) {
+      donor.contactDetails = contactDetails;
+      await donor.save();
     }
 
     if (session.metadata.type === 'meal') {
@@ -310,8 +380,12 @@ router.post('/confirm-checkout-session', async (req, res) => {
       const occasion = session.metadata.occasion || '';
       const menuPackage = session.metadata.menuPackage || 'standard';
       const dietaryNotes = session.metadata.dietaryNotes || '';
-      const advanceAmount = amount;
-      const totalAmount = Number(session.metadata.totalAmount) || advanceAmount;
+      const mealDonationType = session.metadata.mealDonationType || 'bringyourown';
+      const isBringYourOwn = mealDonationType === 'bringyourown';
+      const donorCooksMenu = session.metadata.donorCooksMenu || '';
+      const advanceAmount = isBringYourOwn ? amount : 0;
+      const estimatedCost = isBringYourOwn ? 0 : amount;
+      const totalAmount = amount;
 
       const donation = await MealDonation.create({
         donationID: generateID('MEL'),
@@ -321,14 +395,19 @@ router.post('/confirm-checkout-session', async (req, res) => {
         quantity,
         status: 'received',
         occasion,
+        mealDonationType,
         menuPackage,
+        donorCooksMenu: isBringYourOwn ? donorCooksMenu : '',
+        estimatedCost,
         dietaryNotes,
         advanceAmount,
         totalAmount,
         advancePaymentMethod: 'online',
         advanceStatus: 'received',
         receiptRef: sessionId,
-        notes: occasion ? `Sponsorship for occasion: ${occasion}. Advance paid online via Stripe.` : 'Meal sponsorship booked via online Stripe checkout.',
+        notes: isBringYourOwn
+          ? (occasion ? `Bring Your Own Meal for occasion: ${occasion}. Deposit paid online via Stripe.` : 'Bring Your Own Meal booked via online Stripe checkout.')
+          : (occasion ? `Center-Prepared Meal Sponsorship for occasion: ${occasion}. Full payment via Stripe.` : 'Center-Prepared Meal Sponsorship paid via online Stripe checkout.'),
       });
 
       donor.totalDonated += amount;
@@ -337,7 +416,7 @@ router.post('/confirm-checkout-session', async (req, res) => {
       const defaultAccount = await BankAccount.findOne();
       if (defaultAccount) {
         await Income.create({
-          category: 'Meal Advance Donation',
+          category: isBringYourOwn ? 'Meal Advance Donation' : 'Meal Sponsorship',
           amount,
           paymentMethod: 'online',
           donor: name,
@@ -354,7 +433,16 @@ router.post('/confirm-checkout-session', async (req, res) => {
           const mealDateFormatted = mealDate.toLocaleDateString(undefined, {
             weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
           });
-          const smsText = `CONFIRMATION: Dear ${name}, your ${mealType} reservation for ${quantity} kids on ${mealDateFormatted} is confirmed! Refundable confirmation deposit of LKR ${Number(amount).toLocaleString()} received (Ref: ${donation.donationID}). Note: This deposit is 100% refunded when you arrive and donate the meal. Thank you! - Hope Haven`;
+          const smsText = buildMealBookingConfirmationSms({
+            name,
+            mealType,
+            quantity,
+            mealDateFormatted,
+            amount,
+            donationId: donation.donationID,
+            isBringYourOwn,
+            isOnline: true,
+          });
           await sendSMS({ to: contactDetails, message: smsText });
         } catch (smsErr) {
           console.warn('Could not send meal donation SMS:', smsErr.message);
@@ -439,6 +527,11 @@ router.post('/stripe-webhook', async (req, res) => {
     const session = event.data.object;
 
     try {
+      const existingDonation = await Donation.findOne({ receiptRef: session.id });
+      if (existingDonation) {
+        return res.json({ received: true });
+      }
+
       const amount = session.amount_total / 100;
       const email = session.customer_email || session.metadata.donorEmail;
       const name = session.metadata.donorName || 'Anonymous Donor';
@@ -456,6 +549,9 @@ router.post('/stripe-webhook', async (req, res) => {
           preference: session.metadata.type === 'meal' ? 'meal' : 'cash',
           totalDonated: 0,
         });
+      } else if (contactDetails && contactDetails !== 'N/A' && contactDetails !== donor.contactDetails) {
+        donor.contactDetails = contactDetails;
+        await donor.save();
       }
 
       if (session.metadata.type === 'meal') {
@@ -465,8 +561,12 @@ router.post('/stripe-webhook', async (req, res) => {
         const occasion = session.metadata.occasion || '';
         const menuPackage = session.metadata.menuPackage || 'standard';
         const dietaryNotes = session.metadata.dietaryNotes || '';
-        const advanceAmount = amount;
-        const totalAmount = Number(session.metadata.totalAmount) || advanceAmount;
+        const mealDonationType = session.metadata.mealDonationType || 'bringyourown';
+        const isBringYourOwn = mealDonationType === 'bringyourown';
+        const donorCooksMenu = session.metadata.donorCooksMenu || '';
+        const advanceAmount = isBringYourOwn ? amount : 0;
+        const estimatedCost = isBringYourOwn ? 0 : amount;
+        const totalAmount = amount;
 
         const donation = await MealDonation.create({
           donationID: generateID('MEL'),
@@ -476,14 +576,19 @@ router.post('/stripe-webhook', async (req, res) => {
           quantity,
           status: 'received',
           occasion,
+          mealDonationType,
           menuPackage,
+          donorCooksMenu: isBringYourOwn ? donorCooksMenu : '',
+          estimatedCost,
           dietaryNotes,
           advanceAmount,
           totalAmount,
           advancePaymentMethod: 'online',
           advanceStatus: 'received',
-          receiptRef: generateID('REC'),
-          notes: occasion ? `Sponsorship for occasion: ${occasion}. Advance paid via Stripe webhook.` : 'Meal sponsorship booked via Stripe webhook.',
+          receiptRef: session.id,
+          notes: isBringYourOwn
+            ? (occasion ? `Bring Your Own Meal for occasion: ${occasion}. Deposit paid via Stripe webhook.` : 'Bring Your Own Meal booked via Stripe webhook.')
+            : (occasion ? `Center-Prepared Meal Sponsorship for occasion: ${occasion}. Full payment via Stripe webhook.` : 'Center-Prepared Meal Sponsorship paid via Stripe webhook.'),
         });
 
         donor.totalDonated += amount;
@@ -492,7 +597,7 @@ router.post('/stripe-webhook', async (req, res) => {
         const defaultAccount = await BankAccount.findOne();
         if (defaultAccount) {
           await Income.create({
-            category: 'Meal Advance Donation',
+            category: isBringYourOwn ? 'Meal Advance Donation' : 'Meal Sponsorship',
             amount,
             paymentMethod: 'online',
             donor: name,
@@ -504,7 +609,28 @@ router.post('/stripe-webhook', async (req, res) => {
           await defaultAccount.save();
         }
 
-        console.log(`Successfully processed Stripe meal donation advance: LKR ${amount} from ${name}`);
+        if (contactDetails && contactDetails !== 'N/A') {
+          try {
+            const mealDateFormatted = mealDate.toLocaleDateString(undefined, {
+              weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
+            });
+            const smsText = buildMealBookingConfirmationSms({
+              name,
+              mealType,
+              quantity,
+              mealDateFormatted,
+              amount,
+              donationId: donation.donationID,
+              isBringYourOwn,
+              isOnline: true,
+            });
+            await sendSMS({ to: contactDetails, message: smsText });
+          } catch (smsErr) {
+            console.warn('Could not send Stripe webhook meal SMS:', smsErr.message);
+          }
+        }
+
+        console.log(`Successfully processed Stripe meal booking: LKR ${amount} from ${name}`);
         return res.json({ received: true });
       }
 
@@ -515,7 +641,7 @@ router.post('/stripe-webhook', async (req, res) => {
         amount,
         paymentMethod: 'online',
         status: 'received',
-        receiptRef: generateID('REC'),
+        receiptRef: session.id,
         notes: session.metadata.notes || 'Submitted via Stripe Checkout.',
       });
 
@@ -537,6 +663,19 @@ router.post('/stripe-webhook', async (req, res) => {
 
         defaultAccount.balance += amount;
         await defaultAccount.save();
+      }
+
+      if (contactDetails && contactDetails !== 'N/A') {
+        try {
+          const smsMsg = buildCashDonationSmsText({
+            donorName: name,
+            amount,
+            donationId: donation.donationID,
+          });
+          await sendSMS({ to: contactDetails, message: smsMsg });
+        } catch (smsErr) {
+          console.warn('Could not send Stripe webhook cash donation SMS:', smsErr.message);
+        }
       }
 
       console.log(`Successfully processed Stripe donation: LKR ${amount} from ${name}`);
@@ -570,6 +709,9 @@ router.post('/donate-cash', async (req, res) => {
         preference: 'cash',
         totalDonated: 0,
       });
+    } else if (contactDetails && contactDetails !== 'N/A' && contactDetails !== donor.contactDetails) {
+      donor.contactDetails = contactDetails;
+      await donor.save();
     }
 
     const isOnline = paymentMethod === 'online';
@@ -612,7 +754,7 @@ router.post('/donate-cash', async (req, res) => {
       try {
         const smsMsg = isOnline
           ? buildCashDonationSmsText({ donorName: name, amount: Number(amount), donationId: donation.donationID })
-          : `ACKNOWLEDGEMENT: Dear ${name}, we received your donation submission of LKR ${Number(amount).toLocaleString()} (Ref: ${donation.donationID}). Our team is verifying your receipt. Thank you! - Hope Haven Orphanage`;
+          : buildBankSlipPendingSmsText({ donorName: name, amount: Number(amount), donationId: donation.donationID });
         await sendSMS({ to: contactDetails, message: smsMsg });
       } catch (smsErr) {
         console.warn('Could not send donation SMS:', smsErr.message);
@@ -661,20 +803,31 @@ router.post('/book-meal', async (req, res) => {
   try {
     const { 
       name, email, contactDetails, mealDate, mealType, quantity, occasion, 
-      menuPackage, dietaryNotes, advanceAmount, totalAmount, paymentMethod, proof 
+      menuPackage, dietaryNotes, mealDonationType, donorCooksMenu, estimatedCost,
+      advanceAmount, totalAmount, paymentMethod, proof 
     } = req.body;
 
     if (!name || !email || !mealDate || !mealType || !quantity) {
       return res.status(400).json({ status: 'fail', message: 'Missing required meal fields.' });
     }
 
-    if (!advanceAmount || Number(advanceAmount) <= 0) {
-      return res.status(400).json({ status: 'fail', message: 'An advance payment is required to book a meal slot.' });
+    const isBringYourOwn = mealDonationType === 'bringyourown';
+    const payAmount = isBringYourOwn
+      ? Number(advanceAmount)
+      : Number(totalAmount || estimatedCost || advanceAmount);
+
+    if (!payAmount || payAmount <= 0) {
+      return res.status(400).json({
+        status: 'fail',
+        message: isBringYourOwn
+          ? 'A refundable confirmation deposit is required to book a Bring Your Own Meal slot.'
+          : 'Full estimated meal payment is required to reserve a Sponsor a Meal slot.'
+      });
     }
 
     const payMethod = paymentMethod || 'bank_transfer';
     if (payMethod === 'bank_transfer' && !proof) {
-      return res.status(400).json({ status: 'fail', message: 'Please upload a bank deposit/transfer slip as proof of advance payment.' });
+      return res.status(400).json({ status: 'fail', message: 'Please upload a bank deposit/transfer slip as proof of payment.' });
     }
 
     // Check for double booking
@@ -721,35 +874,42 @@ router.post('/book-meal', async (req, res) => {
       quantity: Number(quantity),
       status: isOnline ? 'received' : 'pending',
       occasion,
+      mealDonationType: isBringYourOwn ? 'bringyourown' : 'sponsor',
       menuPackage: menuPackage || 'standard',
+      donorCooksMenu: isBringYourOwn ? (donorCooksMenu || '') : '',
+      estimatedCost: isBringYourOwn ? 0 : payAmount,
       dietaryNotes,
-      advanceAmount: Number(advanceAmount),
-      totalAmount: Number(totalAmount || advanceAmount),
+      advanceAmount: isBringYourOwn ? payAmount : 0,
+      totalAmount: payAmount,
       advancePaymentMethod: payMethod,
       advanceStatus: isOnline ? 'received' : 'pending',
       receiptRef,
       proofOfPayment: proof || undefined,
-      notes: occasion 
-        ? `Sponsorship for occasion: ${occasion}. Advance: LKR ${Number(advanceAmount).toLocaleString()} (${payMethod}).` 
-        : `Booked via website meal portal. Advance: LKR ${Number(advanceAmount).toLocaleString()} (${payMethod}).`,
+      notes: isBringYourOwn
+        ? (occasion
+            ? `Bring Your Own Meal for occasion: ${occasion}. Refundable deposit: LKR ${payAmount.toLocaleString()} (${payMethod}).`
+            : `Bring Your Own Meal booked via website. Refundable deposit: LKR ${payAmount.toLocaleString()} (${payMethod}).`)
+        : (occasion
+            ? `Center-Prepared Meal Sponsorship for occasion: ${occasion}. Full payment: LKR ${payAmount.toLocaleString()} (${payMethod}).`
+            : `Center-Prepared Meal Sponsorship booked via website. Full payment: LKR ${payAmount.toLocaleString()} (${payMethod}).`),
     });
 
     if (isOnline) {
-      donor.totalDonated += Number(advanceAmount);
+      donor.totalDonated += payAmount;
       await donor.save();
 
       const defaultAccount = await BankAccount.findOne();
       if (defaultAccount) {
         await Income.create({
-          category: 'Meal Advance Donation',
-          amount: Number(advanceAmount),
+          category: isBringYourOwn ? 'Meal Advance Donation' : 'Meal Sponsorship',
+          amount: payAmount,
           paymentMethod: 'online',
           donor: name,
           refReceipt: donation.receiptRef,
           bankAccount: defaultAccount._id,
         });
 
-        defaultAccount.balance += Number(advanceAmount);
+        defaultAccount.balance += payAmount;
         await defaultAccount.save();
       }
     }
@@ -759,9 +919,16 @@ router.post('/book-meal', async (req, res) => {
       const mealDateFormatted = new Date(donation.mealDate).toLocaleDateString(undefined, {
         weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
       });
-      const smsText = isOnline
-        ? `CONFIRMATION: Dear ${name}, your ${mealType} booking for ${quantity} kids on ${mealDateFormatted} is confirmed! Refundable confirmation deposit of LKR ${Number(advanceAmount).toLocaleString()} received (Ref: ${donation.donationID}). Note: This deposit will be refunded to you when you arrive and donate the meal. Thank you! - Hope Haven`
-        : `ACKNOWLEDGEMENT: Dear ${name}, we received your ${mealType} booking for ${mealDateFormatted} with refundable confirmation deposit of LKR ${Number(advanceAmount).toLocaleString()} (Ref: ${donation.donationID}). Note: This deposit will be refunded when you donate the meal. Thank you! - Hope Haven`;
+      const smsText = buildMealBookingConfirmationSms({
+        name,
+        mealType,
+        quantity,
+        mealDateFormatted,
+        amount: payAmount,
+        donationId: donation.donationID,
+        isBringYourOwn,
+        isOnline,
+      });
 
       const smsResult = await sendSMS({ to: contactDetails, message: smsText });
 

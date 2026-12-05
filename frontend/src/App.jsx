@@ -145,7 +145,9 @@ function AppLayout() {
               <SidebarLink to="/portal/inventory" icon={Package} label={t("View Inventory")} />
               <SidebarLink to="/portal/donations" icon={Heart} label={t("View Donation")} />
               <SidebarLink to="/portal/donors" icon={Users} label={t("Donor Management")} />
-              <SidebarLink to="/portal/expenses" icon={FileText} label={t("Record Expense")} />
+              {user.role === 'staff' && (
+                <SidebarLink to="/portal/expenses" icon={FileText} label={t("Record Expense")} />
+              )}
             </>
           )}
 
@@ -289,10 +291,13 @@ function AppLayout() {
       {/* Main content area */}
       <main style={{
         flex: 1,
+        minWidth: 0,
         marginLeft: '260px',
-        padding: '24px 40px 40px',
+        padding: '24px 32px 40px',
         backgroundColor: 'transparent',
         minHeight: '100vh',
+        boxSizing: 'border-box',
+        overflowX: 'hidden',
       }}>
         {/* Top Header Bar with Global Search & Language Selector */}
         <header style={{
@@ -346,7 +351,7 @@ function AppLayout() {
             </ProtectedRoute>
           } />
           <Route path="/expenses" element={
-            <ProtectedRoute allowedRoles={['accountant', 'admin', 'staff']}>
+            <ProtectedRoute allowedRoles={['accountant', 'staff']}>
               <ExpenseManagement />
             </ProtectedRoute>
           } />

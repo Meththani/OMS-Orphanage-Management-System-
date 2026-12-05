@@ -68,7 +68,10 @@ const MealDonation = Donation.discriminator(
     advanceAmount: { type: Number, default: 0, min: 0 },
     totalAmount: { type: Number, default: 0, min: 0 },
     advancePaymentMethod: { type: String, enum: ['online', 'bank_transfer', 'cash'], default: 'bank_transfer' },
-    advanceStatus: { type: String, enum: ['pending', 'received'], default: 'pending' },
+    advanceStatus: { type: String, enum: ['pending', 'received', 'refunded'], default: 'pending' },
+    refundedAt: { type: Date },
+    refundExpenseRef: { type: String },
+    refundExpenseId: { type: Schema.Types.ObjectId, ref: 'Expense' },
     smsSent: { type: Boolean, default: false },
     lastSmsSentAt: { type: Date },
     smsLogs: [

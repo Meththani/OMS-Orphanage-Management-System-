@@ -141,6 +141,8 @@ async function sendSMS({ to, message }) {
   };
 }
 
+const ORPHANAGE_NAME = 'Senehasa Dari Sewana Orphanage House';
+
 /**
  * Format Meal Donation Confirmation & Reminder SMS content
  */
@@ -148,17 +150,62 @@ function buildMealSmsText({ donorName, mealDateFormatted, mealType, quantity, is
   const slotCapitalized = mealType ? mealType.toUpperCase() : 'MEAL';
   if (isReminder) {
     const noticeStr = daysNotice === 1 ? 'TOMORROW' : `in ${daysNotice} days`;
-    return `REMINDER: Dear ${donorName}, your meal donation (${slotCapitalized} for ${quantity} children) is scheduled ${noticeStr} on ${mealDateFormatted}. Thank you for supporting our children! - Hope Haven Orphanage`;
+    return `REMINDER: Dear ${donorName}, your meal donation (${slotCapitalized} for ${quantity} children) is scheduled ${noticeStr} on ${mealDateFormatted}. Thank you for supporting our children! - ${ORPHANAGE_NAME}`;
   } else {
-    return `CONFIRMATION: Dear ${donorName}, thank you for scheduling a meal donation (${slotCapitalized} for ${quantity} children) on ${mealDateFormatted}. We look forward to your visit! - Hope Haven Orphanage`;
+    return `CONFIRMATION: Dear ${donorName}, thank you for scheduling a meal donation (${slotCapitalized} for ${quantity} children) on ${mealDateFormatted}. We look forward to your visit! - ${ORPHANAGE_NAME}`;
   }
 }
 
 /**
- * Format Cash Donation Receipt SMS content
+ * Format Cash Donation Receipt SMS content (for Card / Online payments)
  */
 function buildCashDonationSmsText({ donorName, amount, donationId }) {
-  return `RECEIPT: Dear ${donorName}, thank you for your generous donation of LKR ${Number(amount).toLocaleString()} to Hope Haven Orphanage. Ref: ${donationId}. Your kindness empowers our children!`;
+  return `RECEIPT: Dear ${donorName}, thank you for your generous donation of LKR ${Number(amount).toLocaleString()}. Ref: ${donationId}. Your kindness empowers our children! - ${ORPHANAGE_NAME}`;
 }
 
-module.exports = { sendSMS, buildMealSmsText, buildCashDonationSmsText };
+/**
+ * Format Bank Transfer Slip Acknowledgement SMS content
+ */
+function buildBankSlipPendingSmsText({ donorName, amount, donationId }) {
+  return `RECEIPT RECEIVED: Dear ${donorName}, we received your bank transfer slip for LKR ${Number(amount).toLocaleString()} (Ref: ${donationId}). We are checking your receipt and will inform you later once verified. Thank you! - ${ORPHANAGE_NAME}`;
+}
+
+/**
+ * Format Donation Approved / Rejected SMS content
+ */
+function buildDonationStatusSmsText({ donorName, donation, status }) {
+  const safeName = donorName || 'Valued Donor';
+  const ref = donation.donationID || '';
+  const isApproved = status === 'received';
+
+  if (donation.type === 'cash') {
+    const amtStr = `LKR ${Number(donation.amount || 0).toLocaleString()}`;
+    return isApproved
+      ? `APPROVED: Dear ${safeName}, your cash donation of ${amtStr} (Ref: ${ref}) has been verified and approved. Thank you for your generous support! - ${ORPHANAGE_NAME}`
+      : `REJECTED: Dear ${safeName}, unfortunately your cash donation of ${amtStr} (Ref: ${ref}) could not be verified and has been rejected. Please contact us for assistance. - ${ORPHANAGE_NAME}`;
+  }
+
+  if (donation.type === 'meal') {
+    const mealDateFormatted = donation.mealDate
+      ? new Date(donation.mealDate).toLocaleDateString(undefined, {
+          weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+        })
+      : 'scheduled date';
+    return isApproved
+      ? `APPROVED: Dear ${safeName}, your ${donation.mealType || 'meal'} donation on ${mealDateFormatted} (Ref: ${ref}) has been verified and approved. Thank you for supporting our children! - ${ORPHANAGE_NAME}`
+      : `REJECTED: Dear ${safeName}, unfortunately your ${donation.mealType || 'meal'} donation on ${mealDateFormatted} (Ref: ${ref}) has been rejected. Please contact us for assistance. - ${ORPHANAGE_NAME}`;
+  }
+
+  return isApproved
+    ? `APPROVED: Dear ${safeName}, your donation (Ref: ${ref}) has been verified and approved. Thank you for your generous support! - ${ORPHANAGE_NAME}`
+    : `REJECTED: Dear ${safeName}, unfortunately your donation (Ref: ${ref}) has been rejected. Please contact us for assistance. - ${ORPHANAGE_NAME}`;
+}
+
+module.exports = {
+  ORPHANAGE_NAME,
+  sendSMS,
+  buildMealSmsText,
+  buildCashDonationSmsText,
+  buildBankSlipPendingSmsText,
+  buildDonationStatusSmsText,
+};

@@ -3,7 +3,8 @@ const { Donation, CashDonation, GoodsDonation, MealDonation } = require('../mode
 const Donor = require('../models/Donor');
 const BankAccount = require('../models/BankAccount');
 const Income = require('../models/Income');
-const { sendSMS, buildMealSmsText } = require('../services/smsService');
+const Expense = require('../models/Expense');
+const { sendSMS, buildMealSmsText, buildDonationStatusSmsText } = require('../services/smsService');
 
 const generateDonationID = () => `DON-${Date.now()}`;
 
@@ -61,8 +62,20 @@ exports.createDonation = async (req, res) => {
       case 'goods':
         donation = await GoodsDonation.create(payload);
         break;
-      case 'meal':
+      case 'meal': {
+        const isBringYourOwn = payload.mealDonationType === 'bringyourown';
+        const mealPayAmt = isBringYourOwn
+          ? Number(payload.advanceAmount || 0)
+          : Number(payload.totalAmount || payload.estimatedCost || 0);
+        if (mealPayAmt > 0) {
+          payload.totalAmount = mealPayAmt;
+          if (!payload.advancePaymentMethod) payload.advancePaymentMethod = 'cash';
+          if (!payload.receiptRef) payload.receiptRef = `REC-${Date.now().toString().slice(-6)}`;
+        }
         donation = await MealDonation.create(payload);
+        if (mealPayAmt > 0 && payload.advanceStatus !== 'pending') {
+          await recordMealAdvanceIncome(donation);
+        }
         if (donor && donor.contactDetails && donor.contactDetails !== 'N/A') {
           const mealDateFormatted = new Date(donation.mealDate).toLocaleDateString(undefined, {
             weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
@@ -89,6 +102,7 @@ exports.createDonation = async (req, res) => {
           await donation.save();
         }
         break;
+      }
       default:
         return res.status(400).json({ status: 'fail', message: 'type must be cash, goods, or meal.' });
     }
@@ -127,6 +141,68 @@ exports.getDonation = async (req, res) => {
   }
 };
 
+// Helper: Send SMS notification when a donation is approved ('received') or rejected ('cancelled'/'rejected')
+const notifyDonorOnStatusChange = async ({ donation, previousStatus, newStatus }) => {
+  if (!donation || previousStatus === newStatus) return;
+  if (!['received', 'cancelled', 'rejected'].includes(newStatus)) return;
+
+  try {
+    const donor = await Donor.findById(donation.donorID);
+    if (!donor || !donor.contactDetails || donor.contactDetails === 'N/A') return;
+
+    const smsText = buildDonationStatusSmsText({
+      donorName: donor.name,
+      donation,
+      status: newStatus,
+    });
+    await sendSMS({ to: donor.contactDetails, message: smsText });
+  } catch (smsErr) {
+    console.warn('Could not send donation status SMS:', smsErr.message);
+  }
+};
+
+// Helper: Record Meal Deposit / Sponsorship Payment as Income if not already logged
+const recordMealAdvanceIncome = async (donation) => {
+  if (!donation || donation.type !== 'meal') return;
+  if (donation.advanceStatus === 'refunded') return;
+
+  const isBringYourOwn = donation.mealDonationType === 'bringyourown';
+  const amountToRecord = isBringYourOwn
+    ? Number(donation.advanceAmount || 0)
+    : Number(donation.totalAmount || donation.estimatedCost || donation.advanceAmount || 0);
+
+  if (!amountToRecord || amountToRecord <= 0) return;
+
+  const category = isBringYourOwn ? 'Meal Advance Donation' : 'Meal Sponsorship';
+  const ref = donation.receiptRef || donation.donationID;
+  const existingIncome = await Income.findOne({ refReceipt: ref, category: { $in: ['Meal Advance Donation', 'Meal Sponsorship'] } });
+  if (!existingIncome) {
+    const defaultAccount = await BankAccount.findOne();
+    const donor = await Donor.findById(donation.donorID);
+    if (defaultAccount) {
+      await Income.create({
+        category,
+        amount: amountToRecord,
+        paymentMethod: donation.advancePaymentMethod || 'bank_transfer',
+        donor: donor ? donor.name : 'Anonymous',
+        refReceipt: ref,
+        bankAccount: defaultAccount._id,
+      });
+      defaultAccount.balance += amountToRecord;
+      await defaultAccount.save();
+    }
+    if (donor) {
+      donor.totalDonated = (donor.totalDonated || 0) + amountToRecord;
+      await donor.save();
+    }
+  }
+
+  if (donation.advanceStatus !== 'received') {
+    donation.advanceStatus = 'received';
+    await donation.save();
+  }
+};
+
 // PATCH /api/donations/:id/status — Admin/Staff/Accountant only, never Donor
 exports.updateDonationStatus = async (req, res) => {
   try {
@@ -138,7 +214,8 @@ exports.updateDonationStatus = async (req, res) => {
     const donation = await Donation.findById(req.params.id);
     if (!donation) return res.status(404).json({ status: 'fail', message: 'Donation not found.' });
 
-    if (donation.status === status) {
+    const previousStatus = donation.status;
+    if (previousStatus === status) {
       return res.status(200).json({ status: 'success', data: donation });
     }
 
@@ -171,13 +248,24 @@ exports.updateDonationStatus = async (req, res) => {
       }
 
       // Update donor total
-      const Donor = require('../models/Donor');
       const donor = await Donor.findById(donation.donorID);
       if (donor) {
         donor.totalDonated = (donor.totalDonated || 0) + donation.amount;
         await donor.save();
       }
     }
+
+    // If a meal booking with pending bank-transfer payment/deposit is marked served, record its income
+    if (
+      donation.type === 'meal' &&
+      status === 'received' &&
+      donation.advanceStatus === 'pending' &&
+      (donation.advanceAmount > 0 || donation.totalAmount > 0 || donation.estimatedCost > 0)
+    ) {
+      await recordMealAdvanceIncome(donation);
+    }
+
+    await notifyDonorOnStatusChange({ donation, previousStatus, newStatus: status });
 
     res.status(200).json({ status: 'success', data: donation });
   } catch (err) {
@@ -223,8 +311,10 @@ exports.updateDonation = async (req, res) => {
       'status', 'receiptRef', 'notes', 'mealDate', 'mealType',
       'quantity', 'occasion', 'menuPackage', 'dietaryNotes', 'amount',
       'paymentMethod', 'itemType',
-      'mealDonationType', 'estimatedCost', 'donorCooksMenu'
+      'mealDonationType', 'estimatedCost', 'advanceAmount', 'totalAmount', 'donorCooksMenu'
     ];
+
+    const previousStatus = donation.status;
 
     fieldsToUpdate.forEach(field => {
       if (req.body[field] !== undefined) {
@@ -237,6 +327,15 @@ exports.updateDonation = async (req, res) => {
     });
 
     await donation.save();
+    if (
+      donation.type === 'meal' &&
+      donation.status === 'received' &&
+      donation.advanceStatus === 'pending' &&
+      (donation.advanceAmount > 0 || donation.totalAmount > 0 || donation.estimatedCost > 0)
+    ) {
+      await recordMealAdvanceIncome(donation);
+    }
+    await notifyDonorOnStatusChange({ donation, previousStatus, newStatus: donation.status });
     res.status(200).json({ status: 'success', data: donation });
   } catch (err) {
     res.status(400).json({ status: 'error', message: err.message });
@@ -295,6 +394,120 @@ exports.sendMealSmsReminder = async (req, res) => {
         ? `[Simulation Mode] SMS reminder logged to server console for ${donor.name} (${donor.contactDetails}).`
         : `SMS reminder sent successfully to ${donor.contactDetails}!`,
       data: donation,
+    });
+  } catch (err) {
+    res.status(500).json({ status: 'error', message: err.message });
+  }
+};
+
+// POST /api/donations/:id/confirm-deposit — Confirm pending meal payment/deposit & record Income
+exports.confirmMealDeposit = async (req, res) => {
+  try {
+    const donation = await MealDonation.findById(req.params.id).populate('donorID');
+    if (!donation) {
+      return res.status(404).json({ status: 'fail', message: 'Meal donation record not found.' });
+    }
+    const isBringYourOwn = donation.mealDonationType === 'bringyourown';
+    const paymentAmount = isBringYourOwn
+      ? Number(donation.advanceAmount || 0)
+      : Number(donation.totalAmount || donation.estimatedCost || donation.advanceAmount || 0);
+
+    if (!paymentAmount || paymentAmount <= 0) {
+      return res.status(400).json({ status: 'fail', message: 'No payment amount is recorded for this booking.' });
+    }
+    if (donation.advanceStatus === 'refunded') {
+      return res.status(400).json({ status: 'fail', message: 'This deposit has already been refunded.' });
+    }
+
+    await recordMealAdvanceIncome(donation);
+    const updated = await MealDonation.findById(donation._id).populate('donorID');
+
+    res.status(200).json({
+      status: 'success',
+      message: `${isBringYourOwn ? 'Deposit' : 'Meal sponsorship payment'} of LKR ${paymentAmount.toLocaleString()} confirmed and recorded as income.`,
+      data: updated,
+    });
+  } catch (err) {
+    res.status(500).json({ status: 'error', message: err.message });
+  }
+};
+
+// POST /api/donations/:id/refund-deposit — Refund Bring Your Own Meal deposit & record Expense
+exports.refundMealDeposit = async (req, res) => {
+  try {
+    const donation = await MealDonation.findById(req.params.id).populate('donorID');
+    if (!donation) {
+      return res.status(404).json({ status: 'fail', message: 'Meal donation record not found.' });
+    }
+    if (donation.mealDonationType !== 'bringyourown') {
+      return res.status(400).json({
+        status: 'fail',
+        message: "Only 'Bring Your Own Meal' bookings have a refundable deposit. Center-prepared meal sponsorships are non-refundable.",
+      });
+    }
+    if (!donation.advanceAmount || donation.advanceAmount <= 0) {
+      return res.status(400).json({ status: 'fail', message: 'No refundable deposit found for this meal booking.' });
+    }
+    if (donation.advanceStatus === 'refunded') {
+      return res.status(400).json({ status: 'fail', message: 'Refundable deposit has already been refunded.' });
+    }
+    if (donation.advanceStatus !== 'received') {
+      return res.status(400).json({ status: 'fail', message: 'Deposit must be confirmed as received (recorded in income) before refunding.' });
+    }
+
+    const bankAccount = req.body?.bankAccountId
+      ? await BankAccount.findById(req.body.bankAccountId)
+      : await BankAccount.findOne();
+
+    if (req.body?.bankAccountId && !bankAccount) {
+      return res.status(404).json({ status: 'fail', message: 'Selected bank account not found.' });
+    }
+    if (bankAccount && bankAccount.balance < donation.advanceAmount) {
+      return res.status(400).json({ status: 'fail', message: 'Insufficient funds in bank account to refund this deposit.' });
+    }
+
+    const donor = donation.donorID;
+    const donorName = donor?.name || 'Donor';
+    const refundRef = `REF-${donation.donationID}`;
+
+    const expense = await Expense.create({
+      category: 'Meal Deposit Refund',
+      staffName: req.user?.name || 'Admin',
+      date: new Date(),
+      referenceReceipt: refundRef,
+      amount: donation.advanceAmount,
+      description: `Refund of confirmation deposit for ${donation.mealType} meal booking (${donation.donationID}) to ${donorName}`,
+      bankAccount: bankAccount ? bankAccount._id : null,
+    });
+
+    if (bankAccount) {
+      bankAccount.balance -= donation.advanceAmount;
+      await bankAccount.save();
+    }
+
+    if (donor && donor._id) {
+      const donorDoc = await Donor.findById(donor._id);
+      if (donorDoc) {
+        donorDoc.totalDonated = Math.max(0, (donorDoc.totalDonated || 0) - donation.advanceAmount);
+        await donorDoc.save();
+      }
+    }
+
+    donation.advanceStatus = 'refunded';
+    donation.refundedAt = new Date();
+    donation.refundExpenseRef = refundRef;
+    donation.refundExpenseId = expense._id;
+    await donation.save();
+
+    const updatedDonation = await MealDonation.findById(donation._id).populate('donorID');
+
+    res.status(200).json({
+      status: 'success',
+      message: `Deposit of LKR ${Number(donation.advanceAmount).toLocaleString()} refunded and recorded as an expense (${refundRef}).`,
+      data: {
+        donation: updatedDonation,
+        expense,
+      },
     });
   } catch (err) {
     res.status(500).json({ status: 'error', message: err.message });

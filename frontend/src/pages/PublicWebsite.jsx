@@ -242,7 +242,7 @@ export default function PublicWebsite({ initialTab = 'home' }) {
   const [cashLoading, setCashLoading] = useState(false);
   const [donatedAmount, setDonatedAmount] = useState('0');
 
-  // Meal Booking Form State with Advance Payment
+  // Meal Booking Form State
   const [mealForm, setMealForm] = useState({
     name: '',
     email: '',
@@ -251,6 +251,8 @@ export default function PublicWebsite({ initialTab = 'home' }) {
     mealType: 'lunch',
     quantity: '50',
     occasion: '',
+    mealDonationType: 'bringyourown',
+    donorCooksMenu: '',
     menuPackage: 'standard',
     dietaryNotes: '',
     advanceOption: '2500', // '2500', '5000', 'custom'
@@ -358,11 +360,6 @@ export default function PublicWebsite({ initialTab = 'home' }) {
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December"
   ];
-
-  const calculateMealTotal = () => {
-    const qty = Number(childCount !== null && childCount !== undefined ? childCount : (mealForm.quantity || 0));
-    return qty * 600;
-  };
 
   const calculateAdvanceAmount = () => {
     if (mealForm.advanceOption === '5000') return 5000;
@@ -484,6 +481,11 @@ export default function PublicWebsite({ initialTab = 'home' }) {
 
     const advance = calculateAdvanceAmount();
 
+    if (!mealForm.donorCooksMenu || !mealForm.donorCooksMenu.trim()) {
+      alert(language === 'si' ? 'කරුණාකර ඔබ රැගෙන එන ආහාර වේල පිළිබඳ විස්තරයක් ඇතුළත් කරන්න.' : 'Please describe the meal you plan to bring.');
+      return;
+    }
+
     if (!advance || advance < 1000) {
       alert(language === 'si' ? 'කරුණාකර වලංගු තහවුරු තැන්පතු මුදලක් ඇතුළත් කරන්න (අවම වශයෙන් රු. 1,000).' : 'Please specify a valid confirmation deposit amount (at least LKR 1,000).');
       return;
@@ -494,18 +496,24 @@ export default function PublicWebsite({ initialTab = 'home' }) {
       return;
     }
 
+    const effectiveQty = String(childCount !== null && childCount !== undefined && childCount > 0 ? childCount : (mealForm.quantity || 50));
+    const mealPayload = {
+      ...mealForm,
+      quantity: effectiveQty,
+      mealDonationType: 'bringyourown',
+      donorCooksMenu: mealForm.donorCooksMenu.trim(),
+      estimatedCost: 0,
+      totalAmount: advance,
+      advanceAmount: advance,
+    };
+
     setMealLoading(true);
     try {
       if (mealForm.paymentMethod === 'online') {
         const res = await fetch(`${API_BASE_URL}/public/create-meal-checkout-session`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...mealForm,
-            quantity: String(childCount !== null && childCount !== undefined ? childCount : (mealForm.quantity || 0)),
-            totalAmount: advance,
-            advanceAmount: advance
-          }),
+          body: JSON.stringify(mealPayload),
         });
         const data = await res.json();
         if (res.ok && data.url) {
@@ -523,10 +531,7 @@ export default function PublicWebsite({ initialTab = 'home' }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...mealForm,
-          quantity: String(childCount !== null && childCount !== undefined ? childCount : (mealForm.quantity || 0)),
-          totalAmount: advance,
-          advanceAmount: advance,
+          ...mealPayload,
           advancePaymentMethod: 'bank_transfer'
         }),
       });
@@ -540,8 +545,10 @@ export default function PublicWebsite({ initialTab = 'home' }) {
           contactDetails: '',
           mealDate: '',
           mealType: 'lunch',
-          quantity: String(childCount !== null && childCount !== undefined ? childCount : 0),
+          quantity: effectiveQty,
           occasion: '',
+          mealDonationType: 'bringyourown',
+          donorCooksMenu: '',
           menuPackage: 'standard',
           dietaryNotes: '',
           advanceOption: '2500',
@@ -3476,8 +3483,8 @@ export default function PublicWebsite({ initialTab = 'home' }) {
                 </h3>
                 <p style={{ fontSize: '14px', color: charityTheme.textBody, maxWidth: '600px', margin: '0 auto 12px', lineHeight: 1.6 }}>
                   {language === 'si'
-                    ? `ඔබ ${mealForm.mealDate || 'තෝරාගත් දිනය'} දින ${t(mealForm.mealType)} ආහාර වේල වෙන්කරවා ගනිමින් රු. ${Number(bookedAdvanceAmount).toLocaleString()} ක ආපසු ගෙවනු ලබන තහවුරු තැන්පතුව සාර්ථකව ගෙවා ඇත. ඔබ මධ්‍යස්ථානය වෙත පැමිණ ආහාර පරිත්‍යාග කළ පසු මෙම තැන්පතු මුදල සම්පූර්ණයෙන්ම ඔබට ආපසු ගෙවනු ලැබේ. ක්ෂණික SMS තහවුරු කිරීමක් ඔබ වෙත යොමු කරන ලදී.`
-                    : `Your ${mealForm.mealType} meal reservation on ${mealForm.mealDate || 'selected date'} is confirmed! A refundable confirmation deposit of LKR ${Number(bookedAdvanceAmount).toLocaleString()} was received. When you arrive at the orphanage and donate the meal, this deposit will be 100% refunded to you. An instant SMS confirmation has been dispatched.`}
+                    ? `ඔබ ${mealForm.mealDate || 'තෝරාගත් දිනය'} දින ${t(mealForm.mealType)} ආහාර වේල වෙන්කරවා ගනිමින් රු. ${Number(bookedAdvanceAmount).toLocaleString()} ක ආපසු ගෙවනු ලබන තහවුරු තැන්පතුව සාර්ථකව ගෙවා ඇත. ඔබ මධ්‍යස්ථානය වෙත පැමිණ ආහාර පරිත්‍යාග කළ පසු මෙම තැන්පතු මුදල සම්පූර්ණයෙන්ම ඔබට ආපසු ගෙවනු ලැබේ.`
+                    : `Your Bring Your Own ${mealForm.mealType} meal reservation on ${mealForm.mealDate || 'selected date'} is confirmed! A refundable confirmation deposit of LKR ${Number(bookedAdvanceAmount).toLocaleString()} was submitted. When you arrive at the orphanage with the meal, this deposit will be 100% refunded to you.`}
                 </p>
               </div>
             ) : (
@@ -3761,7 +3768,7 @@ export default function PublicWebsite({ initialTab = 'home' }) {
                           </div>
                         </div>
 
-                        {/* ─── 100% REFUNDABLE CONFIRMATION DEPOSIT SECTION ─── */}
+                        {/* ─── BRING YOUR OWN MEAL + 100% REFUNDABLE CONFIRMATION DEPOSIT SECTION ─── */}
                         <div style={{
                           border: `1.5px solid rgba(16, 185, 129, 0.35)`,
                           backgroundColor: '#f0fdf4',
@@ -3769,6 +3776,23 @@ export default function PublicWebsite({ initialTab = 'home' }) {
                           padding: '14px',
                           marginBottom: '16px'
                         }}>
+                          <div style={{ marginBottom: '10px' }}>
+                            <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#065f46', marginBottom: '4px' }}>
+                              {t("What Meal Will You Bring? (Menu Description) *")}
+                            </label>
+                            <textarea
+                              style={{
+                                width: '100%', padding: '8px 10px', borderRadius: '8px',
+                                border: `1px solid rgba(5, 150, 105, 0.3)`, backgroundColor: '#ffffff',
+                                fontSize: '12px', color: charityTheme.textHeading, boxSizing: 'border-box',
+                                minHeight: '54px', resize: 'vertical'
+                              }}
+                              placeholder={t("e.g. Rice & curry with 3 side dishes, fresh fruit and dessert")}
+                              value={mealForm.donorCooksMenu}
+                              onChange={(e) => setMealForm(prev => ({ ...prev, donorCooksMenu: e.target.value }))}
+                              required
+                            />
+                          </div>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                               <ShieldCheck size={18} color="#059669" />

@@ -3,7 +3,7 @@ import { api } from '../api/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { colors, cardStyle, buttonPrimary, buttonSecondary, tableStyle, thStyle, tdStyle, modalOverlay, modalBox, inputStyle, selectStyle } from '../styles';
-import { Calendar, Clock, Check, X, AlertCircle, List, ChevronLeft, ChevronRight, User, Sparkles, Plus, Edit2, Utensils, ShoppingBag, DollarSign, MessageSquare, Smartphone, FileSpreadsheet, Lock, Baby, HandCoins } from 'lucide-react';
+import { Calendar, Clock, Check, X, AlertCircle, List, ChevronLeft, ChevronRight, User, Sparkles, Plus, Edit2, Utensils, ShoppingBag, DollarSign, MessageSquare, Smartphone, FileSpreadsheet, Lock, Baby, HandCoins, MoreVertical, Eye } from 'lucide-react';
 import ModalCloseButton from '../components/ModalCloseButton';
 import { formatWithCommas, stripCommas } from '../utils/numberFormat';
 import { exportMealBookingsToExcel } from '../utils/excelExport';
@@ -24,8 +24,44 @@ export default function MealScheduling() {
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
   const [selectedMeal, setSelectedMeal] = useState(null);
 
-  // SMS States
+  // Row action menu state (three-dot dropdown)
+  const [openMenu, setOpenMenu] = useState(null); // { meal, top, left }
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const close = () => setOpenMenu(null);
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [openMenu]);
+
+  const handleToggleRowMenu = (meal, e) => {
+    e.stopPropagation();
+    if (openMenu && openMenu.meal._id === meal._id) {
+      setOpenMenu(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const hasPendingConfirm = canEditOrAction && (meal.advanceAmount > 0 || meal.totalAmount > 0 || meal.estimatedCost > 0) && meal.advanceStatus === 'pending';
+    const hasRefundAction = canEditOrAction && meal.mealDonationType === 'bringyourown' && meal.advanceAmount > 0 && meal.advanceStatus === 'received';
+    const hasDepositAction = hasPendingConfirm || hasRefundAction;
+    const menuHeight = canEditOrAction ? (meal.status === 'pending' ? 210 : 140) + (hasDepositAction ? 38 : 0) : 56;
+    const openUpward = rect.bottom + menuHeight > window.innerHeight - 16;
+    setOpenMenu({
+      meal,
+      top: openUpward ? Math.max(12, rect.top - menuHeight - 4) : rect.bottom + 4,
+      left: Math.min(window.innerWidth - 212, Math.max(12, rect.right - 200)),
+    });
+  };
+
+  // SMS & Deposit Refund States
   const [sendingSmsId, setSendingSmsId] = useState(null);
+  const [depositActionId, setDepositActionId] = useState(null);
   const [smsAlert, setSmsAlert] = useState(null);
 
   const handleSendSmsReminder = async (mealId, e) => {
@@ -59,6 +95,7 @@ export default function MealScheduling() {
     occasion: '',
     mealDonationType: 'sponsor',   // 'sponsor' | 'bringyourown'
     estimatedCost: '',
+    advanceAmount: '',
     donorCooksMenu: '',
     dietaryNotes: '',
     status: 'pending'
@@ -122,6 +159,7 @@ export default function MealScheduling() {
         occasion: meal.occasion || '',
         mealDonationType: meal.mealDonationType || 'sponsor',
         estimatedCost: meal.estimatedCost ? formatWithCommas(meal.estimatedCost) : '',
+        advanceAmount: meal.advanceAmount ? formatWithCommas(meal.advanceAmount) : '',
         donorCooksMenu: meal.donorCooksMenu || '',
         dietaryNotes: meal.dietaryNotes || '',
         status: meal.status || 'pending'
@@ -137,6 +175,7 @@ export default function MealScheduling() {
         occasion: '',
         mealDonationType: 'sponsor',
         estimatedCost: '',
+        advanceAmount: '',
         donorCooksMenu: '',
         dietaryNotes: '',
         status: 'pending'
@@ -151,18 +190,26 @@ export default function MealScheduling() {
     setFormError('');
     try {
       const finalCount = activeChildrenCount > 0 ? activeChildrenCount : Number(form.quantity || 50);
+      const estimatedNum = form.mealDonationType === 'sponsor' && form.estimatedCost ? Number(stripCommas(form.estimatedCost)) : 0;
+      const advanceNum = form.mealDonationType === 'bringyourown' && form.advanceAmount ? Number(stripCommas(form.advanceAmount)) : 0;
       const payload = {
         ...form,
         donorName: form.donorName.trim(),
         quantity: finalCount,
         menuPackage: 'standard', // preserve backward compatibility with backend discriminator
-        estimatedCost: form.estimatedCost ? Number(stripCommas(form.estimatedCost)) : 0,
+        estimatedCost: estimatedNum,
+        advanceAmount: advanceNum,
+        totalAmount: form.mealDonationType === 'bringyourown' ? advanceNum : estimatedNum,
       };
 
       if (editingMealId) {
         await api.put(`/donations/${editingMealId}`, payload);
       } else {
-        await api.post('/donations', { ...payload, type: 'meal' });
+        await api.post('/donations', {
+          ...payload,
+          type: 'meal',
+          advancePaymentMethod: 'cash',
+        });
       }
 
       setShowFormModal(false);
@@ -180,6 +227,46 @@ export default function MealScheduling() {
       loadMeals();
     } catch (err) {
       setError(err.message);
+    }
+  };
+
+  const handleConfirmDeposit = async (meal) => {
+    setDepositActionId(meal._id);
+    setError('');
+    setSmsAlert(null);
+    try {
+      const res = await api.post(`/donations/${meal._id}/confirm-deposit`);
+      setSmsAlert({ type: 'success', text: res.message || 'Deposit confirmed and recorded as income.' });
+      await loadMeals();
+      if (selectedMeal && selectedMeal._id === meal._id) {
+        setSelectedMeal(res.data);
+      }
+    } catch (err) {
+      setSmsAlert({ type: 'error', text: err.message || 'Failed to confirm deposit.' });
+    } finally {
+      setDepositActionId(null);
+    }
+  };
+
+  const handleRefundDeposit = async (meal) => {
+    const amt = Number(meal.advanceAmount || 0).toLocaleString();
+    if (!window.confirm(`Refund LKR ${amt} confirmation deposit to ${meal.donorID?.name || 'the donor'} and record it as an Expense?`)) {
+      return;
+    }
+    setDepositActionId(meal._id);
+    setError('');
+    setSmsAlert(null);
+    try {
+      const res = await api.post(`/donations/${meal._id}/refund-deposit`);
+      setSmsAlert({ type: 'success', text: res.message || `Deposit of LKR ${amt} refunded and recorded as expense.` });
+      await loadMeals();
+      if (selectedMeal && selectedMeal._id === meal._id && res.data?.donation) {
+        setSelectedMeal(res.data.donation);
+      }
+    } catch (err) {
+      setSmsAlert({ type: 'error', text: err.message || 'Failed to refund deposit.' });
+    } finally {
+      setDepositActionId(null);
     }
   };
 
@@ -230,8 +317,11 @@ export default function MealScheduling() {
     calendarDays.push(d);
   }
 
+  const compactThStyle = { ...thStyle, padding: '12px 10px', whiteSpace: 'nowrap' };
+  const compactTdStyle = { ...tdStyle, padding: '12px 10px', fontSize: '13px', verticalAlign: 'middle' };
+
   return (
-    <div>
+    <div style={{ minWidth: 0, width: '100%' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h1 style={{ margin: 0, color: colors.text, fontSize: '28px', fontWeight: 700, fontFamily: "'Outfit', sans-serif" }}>
@@ -240,15 +330,18 @@ export default function MealScheduling() {
         </div>
 
         {/* Actions & View Mode Toggle */}
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', maxWidth: '100%' }}>
           <button
             onClick={() => exportMealBookingsToExcel(meals)}
             style={{
               ...buttonSecondary,
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '8px 16px',
+              padding: '8px 14px',
+              fontSize: '13px',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
             }}
             title="Export all meal bookings to Excel"
           >
@@ -259,10 +352,13 @@ export default function MealScheduling() {
             onClick={() => handleOpenForm()}
             style={{
               ...buttonPrimary,
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '8px 16px',
+              padding: '8px 14px',
+              fontSize: '13px',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
               background: `linear-gradient(135deg, ${colors.success}, #059669)`,
               boxShadow: `0 4px 14px ${colors.successGlow}`,
             }}
@@ -277,10 +373,13 @@ export default function MealScheduling() {
               backgroundColor: viewMode === 'list' ? colors.primary : colors.surface,
               color: viewMode === 'list' ? '#fff' : colors.text,
               borderColor: viewMode === 'list' ? colors.primary : colors.border,
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '8px 16px',
+              padding: '8px 14px',
+              fontSize: '13px',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
             }}
           >
             <List size={16} /> {t("List View")}
@@ -292,13 +391,16 @@ export default function MealScheduling() {
               backgroundColor: viewMode === 'calendar' ? colors.primary : colors.surface,
               color: viewMode === 'calendar' ? '#fff' : colors.text,
               borderColor: viewMode === 'calendar' ? colors.primary : colors.border,
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '8px 16px',
+              padding: '8px 14px',
+              fontSize: '13px',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
             }}
           >
-            <Calendar size={16} /> Calendar View
+            <Calendar size={16} /> {t("Calendar View")}
           </button>
         </div>
       </div>
@@ -331,7 +433,7 @@ export default function MealScheduling() {
         </div>
       )}
 
-      <div style={cardStyle}>
+      <div style={{ ...cardStyle, padding: '20px', overflow: 'hidden' }}>
         {loading ? (
           <div style={{ textAlign: 'center', padding: '40px', color: colors.textMuted }}>
             <div style={{
@@ -348,19 +450,19 @@ export default function MealScheduling() {
           </div>
         ) : viewMode === 'list' ? (
           /* ─── LIST VIEW ─── */
-          <div style={{ overflowX: 'auto' }}>
-            <table style={tableStyle}>
+          <div style={{ overflowX: 'auto', width: '100%' }}>
+            <table style={{ ...tableStyle, width: '100%' }}>
               <thead>
                 <tr>
-                  <th style={thStyle}>{t("Date Scheduled")}</th>
-                  <th style={thStyle}>{t("Meal Slot")}</th>
-                  <th style={thStyle}>{t("Donor / Sponsor")}</th>
-                  <th style={thStyle}>{t("Occasion")}</th>
-                  <th style={thStyle}>{t("Preparation")}</th>
-                  <th style={thStyle}>{t("Beneficiaries")}</th>
-                  <th style={thStyle}>{t("Dietary Notes")}</th>
-                  <th style={thStyle}>{t("Status")}</th>
-                  <th style={thStyle}>{t("Actions")}</th>
+                  <th style={compactThStyle}>{t("Date Scheduled")}</th>
+                  <th style={compactThStyle}>{t("Meal Slot")}</th>
+                  <th style={compactThStyle}>{t("Donor / Sponsor")}</th>
+                  <th style={compactThStyle}>{t("Occasion")}</th>
+                  <th style={compactThStyle}>{t("Preparation")}</th>
+                  <th style={compactThStyle}>{t("Beneficiaries")}</th>
+                  <th style={compactThStyle}>{t("Dietary Notes")}</th>
+                  <th style={compactThStyle}>{t("Status")}</th>
+                  <th style={compactThStyle}>{t("Actions")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -372,33 +474,33 @@ export default function MealScheduling() {
                       onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.02)'}
                       onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                     >
-                      <td style={{ ...tdStyle, color: colors.text, fontWeight: 600 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <td style={{ ...compactTdStyle, color: colors.text, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <Calendar size={14} color={colors.textSecondary} />
                           {date.toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })}
                         </div>
                       </td>
-                      <td style={tdStyle}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textTransform: 'capitalize', fontWeight: 600, color: meal.mealType === 'breakfast' ? colors.warning : meal.mealType === 'lunch' ? colors.info : colors.primary }}>
+                      <td style={{ ...compactTdStyle, whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', textTransform: 'capitalize', fontWeight: 600, color: meal.mealType === 'breakfast' ? colors.warning : meal.mealType === 'lunch' ? colors.info : colors.primary }}>
                           <Clock size={12} />
                           {t(meal.mealType)}
                         </div>
                       </td>
-                      <td style={tdStyle}>
-                        <div style={{ fontWeight: 600 }}>{meal.donorID?.name || 'Unknown Sponsor'}</div>
-                        <div style={{ fontSize: '11px', color: colors.textMuted }}>{meal.donorID?.email || ''}</div>
+                      <td style={{ ...compactTdStyle, maxWidth: '165px' }}>
+                        <div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={meal.donorID?.name}>{meal.donorID?.name || 'Unknown Sponsor'}</div>
+                        <div style={{ fontSize: '11px', color: colors.textMuted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={meal.donorID?.email}>{meal.donorID?.email || ''}</div>
                       </td>
-                      <td style={tdStyle}>
+                      <td style={{ ...compactTdStyle, maxWidth: '130px' }}>
                         {meal.occasion ? (
-                          <span style={{ fontSize: '13px' }}>🎉 {meal.occasion}</span>
+                          <span style={{ fontSize: '12px', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={meal.occasion}>🎉 {meal.occasion}</span>
                         ) : (
                           <span style={{ color: colors.textMuted, fontStyle: 'italic', fontSize: '12px' }}>{t("None")}</span>
                         )}
                       </td>
-                      <td style={tdStyle}>
+                      <td style={{ ...compactTdStyle, whiteSpace: 'nowrap' }}>
                         {meal.mealDonationType === 'bringyourown' ? (
                           <span style={{
-                            padding: '3px 8px', borderRadius: '4px', display: 'inline-flex', alignItems: 'center', gap: '4px',
+                            padding: '3px 7px', borderRadius: '4px', display: 'inline-flex', alignItems: 'center', gap: '4px',
                             backgroundColor: 'rgba(168,85,247,0.12)', color: '#a855f7',
                             fontWeight: 600, fontSize: '11px'
                           }}>
@@ -406,7 +508,7 @@ export default function MealScheduling() {
                           </span>
                         ) : (
                           <span style={{
-                            padding: '3px 8px', borderRadius: '4px', display: 'inline-flex', alignItems: 'center', gap: '4px',
+                            padding: '3px 7px', borderRadius: '4px', display: 'inline-flex', alignItems: 'center', gap: '4px',
                             backgroundColor: colors.primaryGlow,
                             color: colors.primary,
                             fontWeight: 600, fontSize: '11px'
@@ -415,89 +517,51 @@ export default function MealScheduling() {
                           </span>
                         )}
                       </td>
-                      <td style={tdStyle}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <td style={{ ...compactTdStyle, whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                           <Baby size={13} color={colors.primary} />
                           <span style={{ fontWeight: 600 }}>{meal.quantity || activeChildrenCount || 50} {t("Kids (All)")}</span>
                         </div>
                       </td>
-                      <td style={{ ...tdStyle, fontSize: '12px', maxWidth: '150px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={meal.dietaryNotes}>
+                      <td style={{ ...compactTdStyle, fontSize: '12px', maxWidth: '120px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={meal.dietaryNotes}>
                         {meal.dietaryNotes ? (
                           <span style={{ color: colors.danger }}>⚠️ {meal.dietaryNotes}</span>
                         ) : (
                           <span style={{ color: colors.textMuted, fontStyle: 'italic' }}>{t("None")}</span>
                         )}
                       </td>
-                      <td style={tdStyle}>
+                      <td style={{ ...compactTdStyle, whiteSpace: 'nowrap' }}>
                         <span style={{
-                          padding: '4px 10px', borderRadius: '6px',
+                          padding: '4px 8px', borderRadius: '6px',
                           background: meal.status === 'received' ? colors.successGlow : meal.status === 'pending' ? colors.warningGlow : colors.dangerGlow,
                           color: meal.status === 'received' ? colors.success : meal.status === 'pending' ? colors.warning : colors.danger,
-                          fontWeight: 600, fontSize: '12px', textTransform: 'capitalize',
+                          fontWeight: 600, fontSize: '11px', textTransform: 'capitalize',
                         }}>
                           {meal.status === 'received' ? 'Completed' : meal.status}
                         </span>
                       </td>
-                      <td style={tdStyle} onClick={(e) => e.stopPropagation()}>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                          {canEditOrAction ? (
-                            <>
-                              {meal.status === 'pending' && (
-                                <>
-                                  <button
-                                    onClick={() => handleUpdateStatus(meal._id, 'received')}
-                                    style={{
-                                      ...buttonSecondary, display: 'inline-flex', alignItems: 'center', gap: '4px',
-                                      padding: '5px 10px', fontSize: '11px', borderColor: 'rgba(16,185,129,0.3)', color: colors.success
-                                    }}
-                                  >
-                                    <Check size={12} /> Mark Served
-                                  </button>
-                                  <button
-                                    onClick={() => handleUpdateStatus(meal._id, 'cancelled')}
-                                    style={{
-                                      ...buttonSecondary, display: 'inline-flex', alignItems: 'center', gap: '4px',
-                                      padding: '5px 10px', fontSize: '11px', borderColor: 'rgba(239,68,68,0.3)', color: colors.danger
-                                    }}
-                                  >
-                                    <X size={12} /> Cancel
-                                  </button>
-                                </>
-                              )}
-                              <button
-                                onClick={() => handleOpenForm(meal)}
-                                style={{
-                                  ...buttonSecondary, display: 'inline-flex', alignItems: 'center', gap: '4px',
-                                  padding: '5px 10px', fontSize: '11px', borderColor: colors.border, color: colors.primary
-                                }}
-                              >
-                                <Edit2 size={12} /> Edit
-                              </button>
-
-                              <button
-                                onClick={(e) => handleSendSmsReminder(meal._id, e)}
-                                disabled={sendingSmsId === meal._id}
-                                style={{
-                                  ...buttonSecondary, display: 'inline-flex', alignItems: 'center', gap: '4px',
-                                  padding: '5px 10px', fontSize: '11px', borderColor: 'rgba(59,130,246,0.3)', color: '#3b82f6'
-                                }}
-                                title="Send SMS reminder to donor phone"
-                              >
-                                <MessageSquare size={12} /> {sendingSmsId === meal._id ? 'Sending...' : 'Send SMS'}
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              onClick={() => setSelectedMeal(meal)}
-                              style={{
-                                ...buttonSecondary, display: 'inline-flex', alignItems: 'center', gap: '4px',
-                                padding: '5px 12px', fontSize: '11px', color: colors.primary, borderColor: `${colors.primary}40`
-                              }}
-                            >
-                              👁️ View Details
-                            </button>
-                          )}
-                        </div>
+                      <td style={{ ...compactTdStyle, textAlign: 'center', width: '56px' }} onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleRowMenu(meal, e)}
+                          title={t("Actions")}
+                          aria-label={t("Actions")}
+                          style={{
+                            ...buttonSecondary,
+                            width: '32px',
+                            height: '32px',
+                            padding: 0,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            borderRadius: '8px',
+                            backgroundColor: openMenu?.meal._id === meal._id ? colors.primaryGlow : colors.surface,
+                            borderColor: openMenu?.meal._id === meal._id ? colors.primary : colors.border,
+                            color: openMenu?.meal._id === meal._id ? colors.primary : colors.textSecondary,
+                          }}
+                        >
+                          <MoreVertical size={16} />
+                        </button>
                       </td>
                     </tr>
                   );
@@ -521,7 +585,7 @@ export default function MealScheduling() {
             </div>
 
             {/* Weekdays header */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '8px', textAlign: 'center', marginBottom: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: '8px', textAlign: 'center', marginBottom: '10px' }}>
               {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map(day => (
                 <div key={day} style={{ fontSize: '12px', fontWeight: 600, color: colors.textSecondary, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                   {day}
@@ -530,7 +594,7 @@ export default function MealScheduling() {
             </div>
 
             {/* Calendar Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '8px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: '8px' }}>
               {calendarDays.map((day, idx) => {
                 if (day === null) {
                   return (
@@ -651,6 +715,171 @@ export default function MealScheduling() {
           </div>
         )}
       </div>
+
+      {/* ─── THREE-DOT ROW ACTION MENU ─── */}
+      {openMenu && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            top: `${openMenu.top}px`,
+            left: `${openMenu.left}px`,
+            width: '200px',
+            backgroundColor: colors.cardSolid,
+            border: `1px solid ${colors.borderHover}`,
+            borderRadius: '10px',
+            boxShadow: '0 12px 28px rgba(15, 23, 42, 0.16)',
+            padding: '6px',
+            zIndex: 1200,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '2px',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const target = openMenu.meal;
+              setOpenMenu(null);
+              setSelectedMeal(target);
+            }}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '8px', width: '100%',
+              padding: '8px 10px', border: 'none', borderRadius: '7px',
+              backgroundColor: 'transparent', color: colors.text, fontSize: '12.5px',
+              fontWeight: 600, cursor: 'pointer', textAlign: 'left',
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = colors.surface; }}
+            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+          >
+            <Eye size={14} color={colors.textSecondary} /> {t("View Details")}
+          </button>
+
+          {canEditOrAction && (
+            <>
+              {openMenu.meal.status === 'pending' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = openMenu.meal._id;
+                      setOpenMenu(null);
+                      handleUpdateStatus(id, 'received');
+                    }}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: '8px', width: '100%',
+                      padding: '8px 10px', border: 'none', borderRadius: '7px',
+                      backgroundColor: 'transparent', color: colors.success, fontSize: '12.5px',
+                      fontWeight: 600, cursor: 'pointer', textAlign: 'left',
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = colors.successGlow; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                  >
+                    <Check size={14} /> {t("Mark Served")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = openMenu.meal._id;
+                      setOpenMenu(null);
+                      handleUpdateStatus(id, 'cancelled');
+                    }}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: '8px', width: '100%',
+                      padding: '8px 10px', border: 'none', borderRadius: '7px',
+                      backgroundColor: 'transparent', color: colors.danger, fontSize: '12.5px',
+                      fontWeight: 600, cursor: 'pointer', textAlign: 'left',
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = colors.dangerGlow; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                  >
+                    <X size={14} /> {t("Cancel")}
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const target = openMenu.meal;
+                  setOpenMenu(null);
+                  handleOpenForm(target);
+                }}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '8px', width: '100%',
+                  padding: '8px 10px', border: 'none', borderRadius: '7px',
+                  backgroundColor: 'transparent', color: colors.primary, fontSize: '12.5px',
+                  fontWeight: 600, cursor: 'pointer', textAlign: 'left',
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = colors.primaryGlow; }}
+                onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+              >
+                <Edit2 size={14} /> {t("Edit")}
+              </button>
+              <button
+                type="button"
+                disabled={sendingSmsId === openMenu.meal._id}
+                onClick={(e) => {
+                  const id = openMenu.meal._id;
+                  setOpenMenu(null);
+                  handleSendSmsReminder(id, e);
+                }}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '8px', width: '100%',
+                  padding: '8px 10px', border: 'none', borderRadius: '7px',
+                  backgroundColor: 'transparent', color: '#3b82f6', fontSize: '12.5px',
+                  fontWeight: 600, cursor: 'pointer', textAlign: 'left',
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'rgba(59,130,246,0.1)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+              >
+                <MessageSquare size={14} /> {sendingSmsId === openMenu.meal._id ? t("Sending...") : t("Send SMS")}
+              </button>
+              {(openMenu.meal.advanceAmount > 0 || openMenu.meal.totalAmount > 0 || openMenu.meal.estimatedCost > 0) && openMenu.meal.advanceStatus === 'pending' && (
+                <button
+                  type="button"
+                  disabled={depositActionId === openMenu.meal._id}
+                  onClick={() => {
+                    const target = openMenu.meal;
+                    setOpenMenu(null);
+                    handleConfirmDeposit(target);
+                  }}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: '8px', width: '100%',
+                    padding: '8px 10px', border: 'none', borderRadius: '7px',
+                    backgroundColor: 'transparent', color: colors.success, fontSize: '12.5px',
+                    fontWeight: 600, cursor: 'pointer', textAlign: 'left',
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = colors.successGlow; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                >
+                  <Check size={14} /> {openMenu.meal.mealDonationType === 'bringyourown' ? t("Confirm Deposit") : t("Confirm Payment")}
+                </button>
+              )}
+              {openMenu.meal.mealDonationType === 'bringyourown' && openMenu.meal.advanceAmount > 0 && openMenu.meal.advanceStatus === 'received' && (
+                <button
+                  type="button"
+                  disabled={depositActionId === openMenu.meal._id}
+                  onClick={() => {
+                    const target = openMenu.meal;
+                    setOpenMenu(null);
+                    handleRefundDeposit(target);
+                  }}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: '8px', width: '100%',
+                    padding: '8px 10px', border: 'none', borderRadius: '7px',
+                    backgroundColor: 'transparent', color: '#d97706', fontSize: '12.5px',
+                    fontWeight: 600, cursor: 'pointer', textAlign: 'left',
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = colors.warningGlow; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                >
+                  <HandCoins size={14} /> {t("Refund Deposit")}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {/* ─── DETAILED PREVIEW MODAL ─── */}
       {selectedMeal && (
@@ -1039,7 +1268,7 @@ export default function MealScheduling() {
                 </div>
               </div>
 
-              {/* ── SPONSOR-SPECIFIC FIELDS ── */}
+              {/* ── SPONSOR-SPECIFIC FIELDS (CENTER-PREPARED) ── */}
               {form.mealDonationType === 'sponsor' && (
                 <div style={{
                   background: colors.primaryGlow,
@@ -1047,20 +1276,20 @@ export default function MealScheduling() {
                   borderRadius: '10px', padding: '14px', marginBottom: '14px'
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '10px' }}>
-                    <HandCoins size={14} color={colors.primary} />
-                    <span style={{ fontSize: '12px', fontWeight: 700, color: colors.primary, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t("Confirmation Deposit")}</span>
+                    <Utensils size={14} color={colors.primary} />
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: colors.primary, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t("Center-Prepared Meal Sponsorship")}</span>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', color: colors.textSecondary, marginBottom: '6px', fontWeight: 600 }}>{t("Refundable Confirmation Deposit (LKR)")}</label>
+                    <label style={{ display: 'block', fontSize: '12px', color: colors.textSecondary, marginBottom: '6px', fontWeight: 600 }}>{t("Full Estimated Meal Cost (LKR)")}</label>
                     <input
                       type="text"
                       style={inputStyle}
-                      placeholder={t("e.g. 2,500")}
+                      placeholder={t("e.g. 30,000")}
                       value={form.estimatedCost}
                       onChange={(e) => setForm({ ...form, estimatedCost: formatWithCommas(e.target.value) })}
                     />
                     <div style={{ fontSize: '11px', color: colors.textMuted, marginTop: '4px', lineHeight: 1.4 }}>
-                      {t("Collected to guarantee booking; refunded to donor when meal is delivered.")}
+                      {t("Full meal sponsorship paid by the donor for center-prepared meals (non-refundable).")}
                     </div>
                   </div>
                 </div>
@@ -1085,6 +1314,17 @@ export default function MealScheduling() {
                     onChange={(e) => setForm({ ...form, donorCooksMenu: e.target.value })}
                     required={form.mealDonationType === 'bringyourown'}
                   />
+                  <label style={{ display: 'block', fontSize: '12px', color: colors.textSecondary, marginBottom: '6px', fontWeight: 600 }}>{t("Refundable Confirmation Deposit (LKR)")}</label>
+                  <input
+                    type="text"
+                    style={inputStyle}
+                    placeholder={t("e.g. 2,500")}
+                    value={form.advanceAmount}
+                    onChange={(e) => setForm({ ...form, advanceAmount: formatWithCommas(e.target.value) })}
+                  />
+                  <div style={{ fontSize: '11px', color: colors.textMuted, marginTop: '4px', lineHeight: 1.4 }}>
+                    {t("Collected to guarantee booking; refunded to donor (as an Expense) when they arrive with the meal.")}
+                  </div>
                 </div>
               )}
 
@@ -1283,41 +1523,188 @@ export default function MealScheduling() {
 
               </div>
 
-              {/* Refundable Confirmation Deposit info if recorded */}
-              {(selectedMeal.advanceAmount > 0 || selectedMeal.estimatedCost > 0) && (
-                <div style={{
-                  marginBottom: '20px', padding: '14px 16px',
-                  backgroundColor: 'rgba(16,185,129,0.06)',
-                  border: `1.5px solid rgba(16,185,129,0.25)`,
-                  borderRadius: '10px'
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                    <span style={{ fontSize: '11px', color: colors.success, fontWeight: 700, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <HandCoins size={14} /> {t("Refundable Confirmation Deposit")}
-                    </span>
-                    <span style={{ fontSize: '15px', fontWeight: 800, color: colors.success }}>
-                      LKR {(selectedMeal.advanceAmount || selectedMeal.estimatedCost).toLocaleString()}
-                    </span>
+              {/* Payment / Refundable Deposit Details */}
+              {(selectedMeal.advanceAmount > 0 || selectedMeal.totalAmount > 0 || selectedMeal.estimatedCost > 0) && (
+                selectedMeal.mealDonationType === 'bringyourown' ? (
+                  <div style={{
+                    marginBottom: '20px', padding: '14px 16px',
+                    backgroundColor: selectedMeal.advanceStatus === 'refunded' ? 'rgba(59,130,246,0.06)' : 'rgba(16,185,129,0.06)',
+                    border: `1.5px solid ${selectedMeal.advanceStatus === 'refunded' ? 'rgba(59,130,246,0.25)' : 'rgba(16,185,129,0.25)'}`,
+                    borderRadius: '10px'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '11px', color: selectedMeal.advanceStatus === 'refunded' ? '#2563eb' : colors.success, fontWeight: 700, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <HandCoins size={14} /> {t("Refundable Confirmation Deposit")}
+                      </span>
+                      <span style={{ fontSize: '15px', fontWeight: 800, color: selectedMeal.advanceStatus === 'refunded' ? '#2563eb' : colors.success }}>
+                        LKR {(selectedMeal.advanceAmount || selectedMeal.totalAmount || 0).toLocaleString()}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '12px', color: colors.textSecondary, lineHeight: '1.4' }}>
+                      {selectedMeal.advanceStatus === 'refunded'
+                        ? t("Deposit has been refunded to the donor and recorded in Expenses.")
+                        : selectedMeal.status === 'received'
+                          ? t("Donor arrived with the meal. This confirmation deposit is held in Income and ready to be refunded to the donor (recorded as an Expense).")
+                          : t("Deposit collected for Bring Your Own Meal booking. 100% refundable when the donor arrives with the meal.")}
+                    </div>
+                    <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '11px', flexWrap: 'wrap' }}>
+                      <span style={{ color: colors.textMuted }}>
+                        {t("Payment Method")}: <strong style={{ color: colors.text, textTransform: 'uppercase' }}>{t(selectedMeal.advancePaymentMethod || 'online')}</strong>
+                      </span>
+                      <span style={{
+                        padding: '2px 8px', borderRadius: '4px',
+                        background: selectedMeal.advanceStatus === 'refunded'
+                          ? 'rgba(59,130,246,0.12)'
+                          : selectedMeal.advanceStatus === 'received'
+                            ? 'rgba(16,185,129,0.12)'
+                            : 'rgba(241,156,56,0.12)',
+                        color: selectedMeal.advanceStatus === 'refunded'
+                          ? '#2563eb'
+                          : selectedMeal.advanceStatus === 'received'
+                            ? '#059669'
+                            : '#d97706',
+                        fontWeight: 700
+                      }}>
+                        {selectedMeal.advanceStatus === 'refunded'
+                          ? `${t("Refunded (Expense Recorded)")}${selectedMeal.refundExpenseRef ? ` • ${selectedMeal.refundExpenseRef}` : ''}`
+                          : selectedMeal.advanceStatus === 'received'
+                            ? t("Deposit Held (In Income)")
+                            : t("Deposit Pending Verification")}
+                      </span>
+                    </div>
+
+                    {selectedMeal.proofOfPayment?.fileData && (
+                      <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed rgba(16,185,129,0.25)' }}>
+                        <a
+                          href={selectedMeal.proofOfPayment.fileData}
+                          download={selectedMeal.proofOfPayment.fileName || 'meal-advance-receipt'}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ fontSize: '12px', color: colors.primary, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}
+                        >
+                          📎 {t("View Advance Deposit Slip")} ({selectedMeal.proofOfPayment.fileName || t('Receipt')})
+                        </a>
+                      </div>
+                    )}
+
+                    {canEditOrAction && selectedMeal.advanceAmount > 0 && selectedMeal.advanceStatus !== 'refunded' && (
+                      <div style={{ marginTop: '10px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        {selectedMeal.advanceStatus === 'pending' && (
+                          <button
+                            type="button"
+                            disabled={depositActionId === selectedMeal._id}
+                            onClick={() => handleConfirmDeposit(selectedMeal)}
+                            style={{
+                              ...buttonSecondary,
+                              padding: '6px 12px',
+                              fontSize: '12px',
+                              borderColor: 'rgba(16,185,129,0.35)',
+                              color: colors.success,
+                              backgroundColor: '#fff',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                            }}
+                          >
+                            <Check size={13} />
+                            {depositActionId === selectedMeal._id ? t('Processing...') : t('Confirm Deposit Received (Record Income)')}
+                          </button>
+                        )}
+                        {selectedMeal.advanceStatus === 'received' && (
+                          <button
+                            type="button"
+                            disabled={depositActionId === selectedMeal._id}
+                            onClick={() => handleRefundDeposit(selectedMeal)}
+                            style={{
+                              ...buttonSecondary,
+                              padding: '6px 12px',
+                              fontSize: '12px',
+                              borderColor: 'rgba(217,119,6,0.35)',
+                              color: '#d97706',
+                              backgroundColor: '#fff',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                            }}
+                          >
+                            <HandCoins size={13} />
+                            {depositActionId === selectedMeal._id ? t('Processing...') : t('Refund Deposit (Record Expense)')}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <div style={{ fontSize: '12px', color: colors.textSecondary, lineHeight: '1.4' }}>
-                    {selectedMeal.status === 'received'
-                      ? t("Meal completed. This confirmation deposit should be refunded to the donor upon their arrival/delivery.")
-                      : t("Deposit collected to guarantee reservation and ensure meal delivery for all resident children. Refundable upon arrival.")}
+                ) : (
+                  <div style={{
+                    marginBottom: '20px', padding: '14px 16px',
+                    backgroundColor: 'rgba(29,112,184,0.06)',
+                    border: `1.5px solid rgba(29,112,184,0.25)`,
+                    borderRadius: '10px'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '11px', color: colors.primary, fontWeight: 700, textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <Utensils size={14} /> {t("Meal Sponsorship Payment (Non-Refundable)")}
+                      </span>
+                      <span style={{ fontSize: '15px', fontWeight: 800, color: colors.primary }}>
+                        LKR {(selectedMeal.totalAmount || selectedMeal.estimatedCost || selectedMeal.advanceAmount || 0).toLocaleString()}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '12px', color: colors.textSecondary, lineHeight: '1.4' }}>
+                      {t("Center-prepared meal sponsorship. The orphanage prepares the meal using this full payment (not refundable).")}
+                    </div>
+                    <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '11px', flexWrap: 'wrap' }}>
+                      <span style={{ color: colors.textMuted }}>
+                        {t("Payment Method")}: <strong style={{ color: colors.text, textTransform: 'uppercase' }}>{t(selectedMeal.advancePaymentMethod || 'online')}</strong>
+                      </span>
+                      <span style={{
+                        padding: '2px 8px', borderRadius: '4px',
+                        background: selectedMeal.advanceStatus === 'received' ? 'rgba(16,185,129,0.12)' : 'rgba(241,156,56,0.12)',
+                        color: selectedMeal.advanceStatus === 'received' ? '#059669' : '#d97706',
+                        fontWeight: 700
+                      }}>
+                        {selectedMeal.advanceStatus === 'received' ? t("Paid (Recorded in Income)") : t("Payment Pending Verification")}
+                      </span>
+                    </div>
+
+                    {selectedMeal.proofOfPayment?.fileData && (
+                      <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed rgba(29,112,184,0.25)' }}>
+                        <a
+                          href={selectedMeal.proofOfPayment.fileData}
+                          download={selectedMeal.proofOfPayment.fileName || 'meal-payment-receipt'}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ fontSize: '12px', color: colors.primary, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}
+                        >
+                          📎 {t("View Payment Slip")} ({selectedMeal.proofOfPayment.fileName || t('Receipt')})
+                        </a>
+                      </div>
+                    )}
+
+                    {canEditOrAction && selectedMeal.advanceStatus === 'pending' && (
+                      <div style={{ marginTop: '10px' }}>
+                        <button
+                          type="button"
+                          disabled={depositActionId === selectedMeal._id}
+                          onClick={() => handleConfirmDeposit(selectedMeal)}
+                          style={{
+                            ...buttonSecondary,
+                            padding: '6px 12px',
+                            fontSize: '12px',
+                            borderColor: 'rgba(16,185,129,0.35)',
+                            color: colors.success,
+                            backgroundColor: '#fff',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                          }}
+                        >
+                          <Check size={13} />
+                          {depositActionId === selectedMeal._id ? t('Processing...') : t('Confirm Payment Received (Record Income)')}
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '11px' }}>
-                    <span style={{ color: colors.textMuted }}>
-                      {t("Payment Method")}: <strong style={{ color: colors.text, textTransform: 'uppercase' }}>{t(selectedMeal.advancePaymentMethod || 'online')}</strong>
-                    </span>
-                    <span style={{
-                      padding: '2px 8px', borderRadius: '4px',
-                      background: selectedMeal.status === 'received' ? 'rgba(59,130,246,0.1)' : 'rgba(241,156,56,0.1)',
-                      color: selectedMeal.status === 'received' ? '#2563eb' : '#d97706',
-                      fontWeight: 700
-                    }}>
-                      {selectedMeal.status === 'received' ? t("Refund Due / Settled on Arrival") : t("Deposit Held (Pending Arrival)")}
-                    </span>
-                  </div>
-                </div>
+                )
               )}
 
               {/* Self Catered menu description */}

@@ -7,6 +7,8 @@ const {
   getMyDonations,
   updateDonation,
   sendMealSmsReminder,
+  confirmMealDeposit,
+  refundMealDeposit,
 } = require('../controllers/donationController');
 const { protect, restrictTo } = require('../middleware/auth');
 
@@ -40,7 +42,9 @@ router.route('/:id').get(getDonation).put(restrictTo('admin', 'accountant'), upd
 // ONLY Admin and Accountant can update status (approve, reject, cancel)
 router.patch('/:id/status', restrictTo('admin', 'accountant'), updateDonationStatus);
 
-// ONLY Admin and Accountant can trigger action updates (like SMS reminders)
+// ONLY Admin and Accountant can trigger action updates (like SMS reminders & deposit confirmations/refunds)
 router.post('/:id/send-sms', restrictTo('admin', 'accountant'), sendMealSmsReminder);
+router.post('/:id/confirm-deposit', restrictTo('admin', 'accountant'), confirmMealDeposit);
+router.post('/:id/refund-deposit', restrictTo('admin', 'accountant'), refundMealDeposit);
 
 module.exports = router;

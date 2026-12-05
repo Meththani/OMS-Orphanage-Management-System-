@@ -349,7 +349,7 @@ export default function DonationsManagement() {
                     <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                       {canEditOrAction ? (
                         <>
-                          {d.status === 'pending' && (
+                          {d.status === 'pending' && d.type !== 'meal' && (
                             <>
                               <button
                                 style={{ ...buttonSecondary, padding: '5px 10px', fontSize: '11px', color: colors.success, borderColor: 'rgba(16,185,129,0.3)' }}
@@ -785,7 +785,7 @@ export default function DonationsManagement() {
               <div>
                 {canEditOrAction ? (
                   <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                    {selectedDonation.status === 'pending' && (
+                    {selectedDonation.status === 'pending' && selectedDonation.type !== 'meal' && (
                       <>
                         <button
                           style={{ ...buttonPrimary, background: `linear-gradient(135deg, ${colors.success}, #059669)`, boxShadow: `0 4px 12px ${colors.successGlow}`, padding: '10px 20px', fontSize: '13px' }}

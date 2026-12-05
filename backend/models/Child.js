@@ -4,9 +4,12 @@ const childSchema = new mongoose.Schema(
   {
     childID: { type: String, required: true, unique: true },
     name: { type: String, required: true },
+    isNameUnknown: { type: Boolean, default: false },
     DOB: { type: Date, required: true },
+    isDobEstimated: { type: Boolean, default: false },
     gender: { type: String, enum: ['male', 'female'], required: true },
     admissionDate: { type: Date, required: true },
+    temporaryNotes: { type: String },
     status: { type: String, enum: ['active', 'archived'], default: 'active' },
     guardianInfo: {
       name: String,

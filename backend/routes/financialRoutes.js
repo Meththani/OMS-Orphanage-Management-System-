@@ -26,6 +26,6 @@ router.route('/income')
 
 router.route('/expenses')
   .get(restrictTo('accountant', 'admin', 'staff'), getAllExpenses)
-  .post(restrictTo('accountant', 'admin', 'staff'), recordExpense);
+  .post(restrictTo('accountant', 'staff'), recordExpense);
 
 module.exports = router;

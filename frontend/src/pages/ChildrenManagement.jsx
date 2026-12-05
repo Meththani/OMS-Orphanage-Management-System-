@@ -11,7 +11,8 @@ import ModalCloseButton from '../components/ModalCloseButton';
 import { exportChildrenToExcel } from '../utils/excelExport';
 
 const emptyForm = {
-  childID: '', name: '', DOB: '', gender: 'male', admissionDate: '',
+  childID: '', name: '', isNameUnknown: false, DOB: '', isDobEstimated: false,
+  estimatedAge: '', gender: 'male', admissionDate: '', temporaryNotes: '',
   bloodType: '', allergies: '', photo: '',
   guardianInfo: { name: '', relation: '', contact: '' },
 };
@@ -105,6 +106,32 @@ export default function ChildrenManagement() {
 
   useEffect(() => { loadChildren(); }, []);
 
+  const handleToggleTemporary = (checked) => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    setForm(prev => ({
+      ...prev,
+      isNameUnknown: checked,
+      isDobEstimated: checked ? prev.isDobEstimated : false,
+      admissionDate: checked && !prev.admissionDate ? todayStr : prev.admissionDate,
+    }));
+  };
+
+  const handleEstimatedAgeChange = (value) => {
+    setForm(prev => {
+      const ageNum = Number(value);
+      let updatedDob = prev.DOB;
+      let dobEst = prev.isDobEstimated;
+      if (value !== '' && !isNaN(ageNum) && ageNum >= 0 && ageNum <= 18) {
+        const approxYear = new Date().getFullYear() - Math.floor(ageNum);
+        updatedDob = `${approxYear}-01-01`;
+        dobEst = true;
+        setDobError('');
+        setModalError('');
+      }
+      return { ...prev, estimatedAge: value, DOB: updatedDob, isDobEstimated: dobEst };
+    });
+  };
+
   const handleChange = (e) => {
     const { name, value } = e.target;
     if (name === 'DOB') {
@@ -153,15 +180,26 @@ export default function ChildrenManagement() {
     }
 
     try {
+      // If temporary mode is enabled and DOB wasn't explicitly set, derive from estimatedAge or default to current year
+      const submitPayload = { ...form };
+      if (submitPayload.isNameUnknown && !submitPayload.DOB) {
+        const ageNum = Number(submitPayload.estimatedAge);
+        const approxYear = !isNaN(ageNum) && submitPayload.estimatedAge !== '' && ageNum >= 0
+          ? new Date().getFullYear() - Math.floor(ageNum)
+          : new Date().getFullYear();
+        submitPayload.DOB = `${approxYear}-01-01`;
+        submitPayload.isDobEstimated = true;
+      }
+
       if (isEditing) {
-        await api.patch(`/children/${form._id}`, form);
+        await api.patch(`/children/${form._id}`, submitPayload);
         setShowModal(false);
         setIsEditing(false);
         setForm(emptyForm);
         setModalError('');
         setDobError('');
       } else {
-        await api.post('/children', form);
+        await api.post('/children', submitPayload);
         setShowModal(false);
         setForm(emptyForm);
         setModalError('');
@@ -188,9 +226,13 @@ export default function ChildrenManagement() {
     setForm({
       childID: child.childID,
       name: child.name,
+      isNameUnknown: Boolean(child.isNameUnknown),
       DOB: new Date(child.DOB).toISOString().split('T')[0],
+      isDobEstimated: Boolean(child.isDobEstimated),
+      estimatedAge: '',
       gender: child.gender,
       admissionDate: new Date(child.admissionDate).toISOString().split('T')[0],
+      temporaryNotes: child.temporaryNotes || '',
       bloodType: child.bloodType || '',
       allergies: child.allergies || '',
       photo: child.photo || '',
@@ -395,13 +437,24 @@ export default function ChildrenManagement() {
                   )}
                 </div>
                 <div>
-                  <span style={{
-                    padding: '3px 8px', borderRadius: '4px',
-                    background: colors.primaryGlow, color: colors.primary,
-                    fontWeight: 700, fontSize: '11px'
-                  }}>
-                    {child.childID}
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <span style={{
+                      padding: '3px 8px', borderRadius: '4px',
+                      background: colors.primaryGlow, color: colors.primary,
+                      fontWeight: 700, fontSize: '11px'
+                    }}>
+                      {child.childID}
+                    </span>
+                    {child.isNameUnknown && (
+                      <span style={{
+                        padding: '3px 8px', borderRadius: '4px',
+                        background: colors.warningGlow, color: colors.warning,
+                        fontWeight: 700, fontSize: '10px', textTransform: 'uppercase'
+                      }}>
+                        {t("Temporary Details")}
+                      </span>
+                    )}
+                  </div>
                   <h3 style={{ fontSize: '16px', fontWeight: 700, color: colors.text, margin: '4px 0 0 0' }}>
                     {child.name}
                   </h3>
@@ -514,13 +567,89 @@ export default function ChildrenManagement() {
                 </>
               )}
               
-              <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '4px' }}>
-                {t("Full Name")}
+              {/* Tick Box for Unidentified / Special Child Without Details */}
+              <label style={{
+                display: 'flex', alignItems: 'flex-start', gap: '10px',
+                padding: '12px 14px', marginBottom: '14px', borderRadius: '10px',
+                cursor: 'pointer',
+                backgroundColor: form.isNameUnknown ? colors.warningGlow : 'rgba(255,255,255,0.02)',
+                border: `1px solid ${form.isNameUnknown ? colors.warning : colors.border}`,
+              }}>
+                <input
+                  type="checkbox"
+                  checked={form.isNameUnknown}
+                  onChange={(e) => handleToggleTemporary(e.target.checked)}
+                  style={{ marginTop: '2px', width: '16px', height: '16px', accentColor: colors.warning, cursor: 'pointer' }}
+                />
+                <div>
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: colors.text }}>
+                    {t("Child has no name / documents (Enter Temporary Details)")}
+                  </div>
+                  <div style={{ fontSize: '11px', color: colors.textMuted, marginTop: '2px' }}>
+                    {t("Tick this for unidentified or special admissions without full details.")}
+                  </div>
+                </div>
               </label>
-              <input style={inputStyle} name="name" placeholder={t("Full name")} value={form.name} onChange={handleChange} required />
+
+              {form.isNameUnknown ? (
+                <div style={{
+                  padding: '14px', marginBottom: '16px', borderRadius: '10px',
+                  backgroundColor: 'rgba(245,158,11,0.06)',
+                  border: `1px dashed ${colors.warning}`,
+                }}>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: colors.warning, marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    {t("Temporary Admission Details")}
+                  </div>
+
+                  <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '4px' }}>
+                    {t("Temporary Name / Identifier (Optional)")}
+                  </label>
+                  <input
+                    style={inputStyle}
+                    name="name"
+                    placeholder={t("Leave blank to auto-assign (e.g. Unnamed Child CH-2026-XXX)")}
+                    value={form.name}
+                    onChange={handleChange}
+                  />
+
+                  <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '4px' }}>
+                    {t("Estimated Age in Years (0-18, if DOB unknown)")}
+                  </label>
+                  <input
+                    style={inputStyle}
+                    type="number"
+                    min="0"
+                    max="18"
+                    placeholder="e.g. 0 for newborn, 3 for ~3 years old"
+                    value={form.estimatedAge}
+                    onChange={(e) => handleEstimatedAgeChange(e.target.value)}
+                  />
+
+                  <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '4px' }}>
+                    {t("Found / Admission Notes")}
+                  </label>
+                  <textarea
+                    style={{ ...inputStyle, minHeight: '64px', resize: 'vertical', marginBottom: 0 }}
+                    name="temporaryNotes"
+                    placeholder={t("e.g. Brought by police/probation, found location, identifying marks...")}
+                    value={form.temporaryNotes}
+                    onChange={handleChange}
+                  />
+                </div>
+              ) : (
+                <>
+                  <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '4px' }}>
+                    {t("Full Name")}
+                  </label>
+                  <input style={inputStyle} name="name" placeholder={t("Full name")} value={form.name} onChange={handleChange} required />
+                </>
+              )}
               
               <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '4px' }}>
-                {t("Date of Birth")} <span style={{ color: '#ef4444' }}>* ({t("Age must be 18 or below", "Age must be 18 or below")})</span>
+                {form.isDobEstimated ? t("Estimated Date of Birth") : t("Date of Birth")}{' '}
+                <span style={{ color: '#ef4444' }}>
+                  {form.isNameUnknown ? `(${t("Auto-filled if Estimated Age entered")})` : `* (${t("Age must be 18 or below", "Age must be 18 or below")})`}
+                </span>
               </label>
               <input
                 style={{
@@ -532,7 +661,7 @@ export default function ChildrenManagement() {
                 type="date"
                 value={form.DOB}
                 onChange={handleChange}
-                required
+                required={!form.isNameUnknown}
               />
               {dobError && (
                 <div style={{ color: colors.danger, fontSize: '12px', marginBottom: '14px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -627,10 +756,15 @@ export default function ChildrenManagement() {
                   <h2 style={{ margin: 0, color: colors.text, fontSize: '20px', fontFamily: "'Outfit', sans-serif" }}>
                     {selectedChild.child.name}
                   </h2>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
                     <span style={{ padding: '2px 8px', borderRadius: '4px', background: colors.primaryGlow, color: colors.primary, fontSize: '11px', fontWeight: 700 }}>
                       {selectedChild.child.childID}
                     </span>
+                    {selectedChild.child.isNameUnknown && (
+                      <span style={{ padding: '2px 8px', borderRadius: '4px', background: colors.warningGlow, color: colors.warning, fontSize: '11px', fontWeight: 700 }}>
+                        {t("Temporary Details")}
+                      </span>
+                    )}
                     <span style={{ fontSize: '12px', color: colors.textMuted }}>{t("Profile & Health Files")}</span>
                   </div>
                   {/* Quick Photo Upload Button */}
@@ -669,11 +803,15 @@ export default function ChildrenManagement() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '20px', padding: '16px', backgroundColor: colors.surface, borderRadius: '12px' }}>
               {[
                 [t('Reg. ID'), selectedChild.child.childID],
-                [t('DOB'), new Date(selectedChild.child.DOB).toLocaleDateString()],
+                [
+                  selectedChild.child.isDobEstimated ? `${t('DOB')} (${t('Estimated')})` : t('DOB'),
+                  new Date(selectedChild.child.DOB).toLocaleDateString(),
+                ],
                 [t('Gender'), t(selectedChild.child.gender)],
                 [t('Blood type'), selectedChild.child.bloodType || '-'],
                 [t('Allergies'), selectedChild.child.allergies || t('None', 'None')],
                 [t('Guardian'), `${selectedChild.child.guardianInfo?.name || '-'} (${selectedChild.child.guardianInfo?.relation || '-'})`],
+                ...(selectedChild.child.temporaryNotes ? [[t('Temporary Admission Notes'), selectedChild.child.temporaryNotes]] : []),
               ].map(([label, value]) => (
                 <div key={label}>
                   <div style={{ fontSize: '10px', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '2px' }}>
