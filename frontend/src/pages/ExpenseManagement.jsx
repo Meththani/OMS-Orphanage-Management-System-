@@ -1,3 +1,8 @@
+/* [VIVA] Expense Management (ExpenseManagement.jsx)
+ * - canRecordExpense restricts the '+ Record Expense' button to 'accountant' only (hidden for 'admin' & 'staff').
+ * - Clicking any table row opens selectedExpense full details modal.
+ * - To add/rename expense categories, edit the <select name="category"> options in the Record Expense modal.
+ */
 import { useEffect, useState } from 'react';
 import { api } from '../api/apiClient';
 import { useAuth } from '../context/AuthContext';
@@ -14,7 +19,7 @@ export default function ExpenseManagement() {
   const { user } = useAuth();
   const { t } = useLanguage();
   const isStaff = user?.role === 'staff';
-  const canRecordExpense = user?.role === 'accountant' || user?.role === 'staff';
+  const canRecordExpense = user?.role === 'accountant';
   const [expenses, setExpenses] = useState([]);
   const [incomes, setIncomes] = useState([]);
   const [bankAccounts, setBankAccounts] = useState([]);

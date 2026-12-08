@@ -1,3 +1,8 @@
+/* [VIVA] Children Management (ChildrenManagement.jsx)
+ * - Handles child registration, editing, photo upload, medical/education records, and temporary details.
+ * - Age validation (age > 18) is checked in handleChange() & handleCreateOrUpdate() (keep in sync with backend childController.js).
+ * - Temporary Details tick box toggles isNameUnknown, estimatedAge, and temporaryNotes in the Add/Edit modal.
+ */
 import { useEffect, useState } from 'react';
 import { api } from '../api/apiClient';
 import { useAuth } from '../context/AuthContext';

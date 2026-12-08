@@ -1,3 +1,8 @@
+/* [VIVA] Donation Schema (MongoDB collection: donations)
+ * - Uses Mongoose discriminators for 'cash', 'goods', and 'meal'.
+ * - MealDonation.mealDonationType: 'sponsor' (center-prepared) | 'bringyourown' (refundable deposit).
+ * - MealDonation.advanceStatus: 'pending' -> 'received' (Income logged) -> 'refunded' (Expense logged).
+ */
 const mongoose = require('mongoose');
 const { Schema } = mongoose;
 

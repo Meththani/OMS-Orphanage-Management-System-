@@ -1,3 +1,8 @@
+/* [VIVA] Public Website Routes (/api/public/* - No login required)
+ * - Cash donations: POST /create-checkout-session (Stripe), /confirm-checkout-session, /donate-cash (bank slip).
+ * - Meal bookings (Bring Your Own Meal): POST /create-meal-checkout-session (Stripe), /book-meal (bank slip).
+ * - Public info: GET /booked-meals, GET /stock-needs, POST /contact.
+ */
 const express = require('express');
 const { Donation, CashDonation, MealDonation } = require('../models/Donation');
 const Donor = require('../models/Donor');

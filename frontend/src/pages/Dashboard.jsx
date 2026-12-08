@@ -1,3 +1,7 @@
+/* [VIVA] Role-Based Dashboard (Dashboard.jsx)
+ * - Fetches operational stats for admin/staff (fetchStaffDashboard) and financial stats for accountant (fetchAccountantDashboard).
+ * - Edit the StatCard blocks in JSX below to add, remove, or rename dashboard summary cards.
+ */
 import { useEffect, useState } from 'react';
 import { api } from '../api/apiClient';
 import { useAuth } from '../context/AuthContext';

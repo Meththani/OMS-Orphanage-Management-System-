@@ -1,3 +1,8 @@
+/* [VIVA] Backend Entry Point (server.js)
+ * - Loads .env variables, connects to MongoDB, starts daily 8:00 AM SMS reminder cron.
+ * - To add a new API module, mount its router under app.use('/api/your-route', yourRoutes) below.
+ * - To change the server port, update PORT in backend/.env (default 5000).
+ */
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');

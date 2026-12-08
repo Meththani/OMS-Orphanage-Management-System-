@@ -1,3 +1,8 @@
+/* [VIVA] Financial Controller (Summary, Bank Accounts, Income, Expenses)
+ * - getFinancialSummary(): computes totalBankBalance, totalIncome, totalExpenses, recentTransactions.
+ * - recordIncome(): creates Income and adds amount to BankAccount.balance.
+ * - recordExpense(): checks BankAccount.balance >= amount, creates Expense, and deducts balance.
+ */
 const BankAccount = require('../models/BankAccount');
 const Income = require('../models/Income');
 const Expense = require('../models/Expense');

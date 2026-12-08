@@ -1,3 +1,8 @@
+/* [VIVA] Meal Scheduling (MealScheduling.jsx)
+ * - Supports List View & Calendar View, plus Schedule/Edit form ('sponsor' vs 'bringyourown').
+ * - Row actions live in the three-dot menu (openMenu): View Details, Mark Served, Cancel, Edit, Send SMS, Confirm Deposit, Refund Deposit.
+ * - Refund Deposit only appears for 'bringyourown' meals whose deposit is in Income (advanceStatus === 'received').
+ */
 import { useEffect, useState } from 'react';
 import { api } from '../api/apiClient';
 import { useAuth } from '../context/AuthContext';

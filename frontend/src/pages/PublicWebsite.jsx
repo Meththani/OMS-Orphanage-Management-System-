@@ -1,3 +1,8 @@
+/* [VIVA] Public Website (PublicWebsite.jsx)
+ * - Public-facing landing page, Cash Donation modal (Stripe or Bank Transfer), and Bring Your Own Meal modal.
+ * - Edit charityTheme (~line 20) for public website colors; edit calculateAdvanceAmount (~line 366) for deposit preset amounts (2500/5000/min 1000).
+ * - Sinhala/English translations come from t(...) in frontend/src/context/LanguageContext.jsx.
+ */
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {

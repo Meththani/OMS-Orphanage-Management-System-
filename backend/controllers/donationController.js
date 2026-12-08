@@ -1,3 +1,9 @@
+/* [VIVA] Donation Controller
+ * - createDonation(): logs cash/goods/meal; records Income for meal deposits when paid.
+ * - updateDonationStatus(): approves/rejects donations, logs cash/meal Income, triggers SMS.
+ * - confirmMealDeposit(): confirms pending bank-transfer meal payment -> creates Income.
+ * - refundMealDeposit(): ONLY for 'bringyourown' meals -> creates Expense ('Meal Deposit Refund').
+ */
 const mongoose = require('mongoose');
 const { Donation, CashDonation, GoodsDonation, MealDonation } = require('../models/Donation');
 const Donor = require('../models/Donor');
@@ -141,6 +147,7 @@ exports.getDonation = async (req, res) => {
   }
 };
 
+// [VIVA] SMS Trigger on Approve ('received') or Reject ('cancelled'/'rejected')
 // Helper: Send SMS notification when a donation is approved ('received') or rejected ('cancelled'/'rejected')
 const notifyDonorOnStatusChange = async ({ donation, previousStatus, newStatus }) => {
   if (!donation || previousStatus === newStatus) return;

@@ -1,6 +1,8 @@
 /* ─── Shared style objects used by all page components ───
    These use CSS-in-JS objects (React inline styles).
-   They complement the global index.css design tokens.           */
+   They complement the global index.css design tokens.
+   [VIVA] Edit `colors` below to quickly change theme colors (primary, sidebar, success, warning, danger)
+   across the entire internal portal, or edit cardStyle / buttonPrimary / tableStyle / modalBox. */
 
 export const colors = {
   primary: '#1d70b8', // Royal blue from the kids silhouette

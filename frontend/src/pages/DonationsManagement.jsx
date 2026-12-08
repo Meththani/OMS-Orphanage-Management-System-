@@ -1,3 +1,8 @@
+/* [VIVA] Donations Management (DonationsManagement.jsx)
+ * - Displays and records Cash & Goods donations only (meal donations are managed in MealScheduling.jsx).
+ * - canEditOrAction allows admin & accountant to Accept/Reject/Edit; staff is read-only.
+ * - To change table columns or modal fields, edit the <table> and Detail/Edit modals below.
+ */
 import { useEffect, useState } from 'react';
 import { api } from '../api/apiClient';
 import { useAuth } from '../context/AuthContext';
@@ -13,8 +18,7 @@ import { exportDonationsToExcel } from '../utils/excelExport';
 
 const emptyForm = {
   type: 'cash', donorName: '', donorID: '', amount: '', itemType: '', quantity: '',
-  mealDate: '', mealType: 'breakfast', receiptRef: '', notes: '',
-  occasion: '', menuPackage: 'standard', dietaryNotes: '',
+  receiptRef: '', notes: '',
 };
 
 export default function DonationsManagement() {
@@ -32,7 +36,6 @@ export default function DonationsManagement() {
   const [saving, setSaving] = useState(false);
   const [previewFile, setPreviewFile] = useState(null);
   const [selectedDonation, setSelectedDonation] = useState(null);
-  const [activeChildrenCount, setActiveChildrenCount] = useState(50);
 
   // Edit Donation States (Admin/Accountant only)
   const [showEditModal, setShowEditModal] = useState(false);
@@ -45,16 +48,13 @@ export default function DonationsManagement() {
     setError('');
     try {
       const query = filter === 'all' ? '' : `?type=${filter}`;
-      const [donationRes, donorRes, childrenRes] = await Promise.all([
+      const [donationRes, donorRes] = await Promise.all([
         api.get(`/donations${query}`),
         api.get('/donations/donors-list'),
-        api.get('/children?status=active').catch(() => ({ data: [] })),
       ]);
-      setDonations(donationRes.data);
+      // Exclude meal bookings from View Donation (meals are managed in Meal Scheduling)
+      setDonations((donationRes.data || []).filter((d) => d.type !== 'meal'));
       setDonors(donorRes.data);
-      if (childrenRes?.data && Array.isArray(childrenRes.data)) {
-        setActiveChildrenCount(childrenRes.data.length || 50);
-      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -91,10 +91,6 @@ export default function DonationsManagement() {
         payload.amount = Number(stripCommas(form.amount));
       } else if (form.type === 'goods') {
         payload.quantity = Number(form.quantity);
-      } else if (form.type === 'meal') {
-        payload.quantity = Number(activeChildrenCount || form.quantity || 50);
-        payload.menuPackage = 'standard';
-        payload.mealDate = new Date(form.mealDate);
       }
       
       await api.post('/donations', payload);
@@ -159,7 +155,7 @@ export default function DonationsManagement() {
       } else if (editForm.type === 'meal') {
         payload.mealDate = new Date(editForm.mealDate);
         payload.mealType = editForm.mealType;
-        payload.quantity = Number(editForm.quantity || activeChildrenCount || 50);
+        payload.quantity = Number(editForm.quantity || 50);
         payload.occasion = editForm.occasion;
         payload.menuPackage = 'standard';
         payload.dietaryNotes = editForm.dietaryNotes;
@@ -188,7 +184,7 @@ export default function DonationsManagement() {
     return colors.warningGlow;
   };
 
-  const filterTabs = ['all', 'cash', 'goods', 'meal'];
+  const filterTabs = ['all', 'cash', 'goods'];
 
   return (
     <div>
@@ -447,7 +443,6 @@ export default function DonationsManagement() {
               <select style={selectStyle} name="type" value={form.type} onChange={handleChange}>
                 <option value="cash">{t("Cash")}</option>
                 <option value="goods">{t("Goods")}</option>
-                <option value="meal">{t("Meal Booking")}</option>
               </select>
 
               {form.type === 'cash' && (
@@ -463,62 +458,6 @@ export default function DonationsManagement() {
                   <input style={inputStyle} name="itemType" placeholder={t("e.g. Notebooks, Bed sheets", "Notebooks, Bed sheets")} value={form.itemType} onChange={handleChange} required />
                   <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Quantity")}</label>
                   <input style={inputStyle} name="quantity" type="number" placeholder={t("Quantity")} value={form.quantity} onChange={handleChange} required />
-                </>
-              )}
-
-              {form.type === 'meal' && (
-                <>
-                  <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Meal Date")}</label>
-                  <input style={inputStyle} name="mealDate" type="date" value={form.mealDate} onChange={handleChange} required />
-                  <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Meal Slot")}</label>
-                  <select style={selectStyle} name="mealType" value={form.mealType} onChange={handleChange}>
-                    <option value="breakfast">{t("Breakfast")}</option>
-                    <option value="lunch">{t("Lunch")}</option>
-                    <option value="dinner">{t("Dinner")}</option>
-                  </select>
-                  {/* Beneficiary Children: All Orphanage Children */}
-                  <div style={{
-                    margin: '14px 0',
-                    padding: '12px 14px',
-                    borderRadius: '10px',
-                    background: 'rgba(29,112,184,0.06)',
-                    border: `1.5px solid rgba(29,112,184,0.22)`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between'
-                  }}>
-                    <div>
-                      <div style={{ fontSize: '11px', color: colors.textMuted, fontWeight: 700, textTransform: 'uppercase' }}>
-                        {t("Beneficiary Children")}
-                      </div>
-                      <div style={{ fontSize: '13px', fontWeight: 800, color: colors.text }}>
-                        {t("All Orphanage Children")}
-                      </div>
-                      <div style={{ fontSize: '11px', color: colors.textSecondary }}>
-                        {t("Meals must cover all children currently residing in the orphanage.")}
-                      </div>
-                    </div>
-                    <div style={{
-                      textAlign: 'right',
-                      padding: '6px 12px',
-                      backgroundColor: colors.card,
-                      border: `1px solid rgba(29,112,184,0.25)`,
-                      borderRadius: '8px',
-                      minWidth: '75px'
-                    }}>
-                      <div style={{ fontSize: '10px', fontWeight: 700, color: colors.textMuted, textTransform: 'uppercase' }}>
-                        {t("Active Children")}
-                      </div>
-                      <div style={{ fontSize: '18px', fontWeight: 900, color: colors.primary }}>
-                        {activeChildrenCount || 50}
-                      </div>
-                    </div>
-                  </div>
-
-                  <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Occasion")} ({t("Optional", "විකල්ප")})</label>
-                  <input style={inputStyle} name="occasion" placeholder={t("e.g. Birthday Celebration", "Birthday Celebration")} value={form.occasion} onChange={handleChange} />
-                  <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Dietary Notes")} ({t("Optional", "විකල්ප")})</label>
-                  <textarea style={{ ...inputStyle, minHeight: '50px', resize: 'vertical' }} name="dietaryNotes" placeholder={t("Dietary Instructions")} value={form.dietaryNotes} onChange={handleChange} />
                 </>
               )}
 
@@ -700,7 +639,7 @@ export default function DonationsManagement() {
                         </div>
                         <div>
                           <div style={{ fontSize: '11px', color: colors.textMuted, marginBottom: '2px' }}>{t("Beneficiaries")}</div>
-                          <div style={{ fontSize: '13px', fontWeight: 600, color: colors.text }}>{t("All Children")} ({selectedDonation.quantity || activeChildrenCount || 50} {t("Kids")})</div>
+                          <div style={{ fontSize: '13px', fontWeight: 600, color: colors.text }}>{t("All Children")} ({selectedDonation.quantity || 50} {t("Kids")})</div>
                         </div>
                         {selectedDonation.occasion && (
                           <div>
@@ -993,7 +932,7 @@ export default function DonationsManagement() {
                         color: colors.text
                       }}>
                         <span>{t("All Children")}</span>
-                        <span style={{ color: colors.primary, fontWeight: 700 }}>{editForm.quantity || activeChildrenCount || 50} {t("Kids")}</span>
+                        <span style={{ color: colors.primary, fontWeight: 700 }}>{editForm.quantity || 50} {t("Kids")}</span>
                       </div>
                     </div>
                   </div>

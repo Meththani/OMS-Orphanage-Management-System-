@@ -1,6 +1,8 @@
 /**
  * SMS Notification Service
- * Supports Twilio, Textbelt Free API, and built-in logger fallback.
+ * Supports Notify.lk (Sri Lanka), Twilio, Textbelt Free API, and built-in logger fallback.
+ * [VIVA] To edit SMS credentials, update NOTIFYLK_* in backend/.env.
+ * [VIVA] To edit any SMS message wording or orphanage signature, edit ORPHANAGE_NAME and the build* functions below.
  */
 
 let twilioClient = null;
@@ -141,6 +143,7 @@ async function sendSMS({ to, message }) {
   };
 }
 
+// [VIVA] Change orphanage SMS signature here (appended to all outgoing SMS messages)
 const ORPHANAGE_NAME = 'Senehasa Dari Sewana Orphanage House';
 
 /**

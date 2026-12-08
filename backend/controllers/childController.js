@@ -1,3 +1,8 @@
+/* [VIVA] Child Controller
+ * - Auto-generates childID (CH-YYYY-NNN) via generateChildID().
+ * - Age limit rule (age > 18) is checked in BOTH createChild() and updateChild() below.
+ * - Unknown-name fallback ('Unnamed Boy/Girl (CH-YYYY-NNN)') is handled in createChild().
+ */
 const Child = require('../models/Child');
 const MedicalRecord = require('../models/MedicalRecord');
 const EducationRecord = require('../models/EducationRecord');
@@ -40,6 +45,7 @@ exports.createChild = async (req, res) => {
       }
     }
 
+    // [VIVA] Age Validation Rule: change 18 here (and in updateChild + ChildrenManagement.jsx) if max age changes
     if (payload.DOB) {
       const birthYear = new Date(payload.DOB).getFullYear();
       const currentYear = new Date().getFullYear();
@@ -116,6 +122,7 @@ exports.updateChild = async (req, res) => {
       }
     }
 
+    // [VIVA] Age Validation Rule: change 18 here (and in updateChild + ChildrenManagement.jsx) if max age changes
     if (payload.DOB) {
       const birthYear = new Date(payload.DOB).getFullYear();
       const currentYear = new Date().getFullYear();

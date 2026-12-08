@@ -1,3 +1,8 @@
+/* [VIVA] Authentication & Role-Based Access Control (RBAC)
+ * - protect: Verifies the JWT Bearer token and checks User.isActive in MongoDB.
+ * - restrictTo(...roles): Checks req.user.role ('admin' | 'staff' | 'accountant' | 'donor').
+ * - To grant/revoke a role's access to an endpoint, edit restrictTo(...) in backend/routes/*.js.
+ */
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 

@@ -1,3 +1,8 @@
+/* [VIVA] Income Management (IncomeManagement.jsx)
+ * - Lists all income entries (donations, meal deposits, manual entries) and bank balances.
+ * - Clicking any table row opens selectedIncome full details modal.
+ * - To add/rename income categories, edit the <select name="category"> options in the Record Income modal.
+ */
 import { useEffect, useState } from 'react';
 import { api } from '../api/apiClient';
 import { useLanguage } from '../context/LanguageContext';

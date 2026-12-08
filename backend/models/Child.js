@@ -1,3 +1,8 @@
+/* [VIVA] Child Schema (MongoDB collection: children)
+ * - To add a new field to a child profile (e.g. schoolName, hobbies), add it to childSchema below,
+ *   then include the input in frontend/src/pages/ChildrenManagement.jsx.
+ * - isNameUnknown / isDobEstimated / temporaryNotes support unidentified children without full details.
+ */
 const mongoose = require('mongoose');
 
 const childSchema = new mongoose.Schema(

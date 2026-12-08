@@ -1,3 +1,7 @@
+/* [VIVA] Donation Routes (/api/donations/*)
+ * - Staff/Admin/Accountant can list/create; only Admin/Accountant can edit, change status,
+ *   send SMS reminders, confirm meal deposits, or refund Bring-Your-Own meal deposits.
+ */
 const express = require('express');
 const {
   createDonation,

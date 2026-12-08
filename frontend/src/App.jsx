@@ -1,3 +1,7 @@
+/* [VIVA] Frontend Routing & Sidebar Navigation (App.jsx)
+ * - To show/hide a page in a role's sidebar, edit the SidebarLink blocks inside PortalLayout (~line 135).
+ * - To change which roles can open a URL, edit <ProtectedRoute allowedRoles={[...]}> (~line 320).
+ */
 import { useState } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -131,6 +135,7 @@ function AppLayout() {
             {t("Main Menu")}
           </div>
 
+          {/* [VIVA] Sidebar Menu Links per Role: edit here to add/remove menu items for admin, staff, or accountant */}
           {(user.role === 'admin' || user.role === 'staff') && (
             <>
               <SidebarLink to="/portal/dashboard" icon={LayoutDashboard} label={t("Dashboard")} />
@@ -145,9 +150,6 @@ function AppLayout() {
               <SidebarLink to="/portal/inventory" icon={Package} label={t("View Inventory")} />
               <SidebarLink to="/portal/donations" icon={Heart} label={t("View Donation")} />
               <SidebarLink to="/portal/donors" icon={Users} label={t("Donor Management")} />
-              {user.role === 'staff' && (
-                <SidebarLink to="/portal/expenses" icon={FileText} label={t("Record Expense")} />
-              )}
             </>
           )}
 
@@ -351,7 +353,7 @@ function AppLayout() {
             </ProtectedRoute>
           } />
           <Route path="/expenses" element={
-            <ProtectedRoute allowedRoles={['accountant', 'staff']}>
+            <ProtectedRoute allowedRoles={['accountant']}>
               <ExpenseManagement />
             </ProtectedRoute>
           } />
