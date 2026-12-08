@@ -14,7 +14,7 @@ import {
 import ModalCloseButton from '../components/ModalCloseButton';
 import { exportInventoryToExcel } from '../utils/excelExport';
 
-const emptyForm = { name: '', category: 'Food', quantity: '0', unit: 'pcs' };
+const emptyForm = { name: '', category: 'Food', quantity: '', unit: 'pcs' };
 
 /* ─── Tab labels ─── */
 const TABS = [
@@ -68,6 +68,7 @@ export default function InventoryManagement() {
   /* ── Add item modal ── */
   const [showAddModal, setShowAddModal] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [addError, setAddError] = useState('');
   const [saving, setSaving] = useState(false);
 
   /* ── Edit stock modal ── */
@@ -127,15 +128,21 @@ export default function InventoryManagement() {
   /* ── Add new item ── */
   const handleCreate = async (e) => {
     e.preventDefault();
+    const qty = Number(form.quantity);
+    if (!form.quantity || isNaN(qty) || qty <= 0) {
+      setAddError(t('Initial quantity must be greater than 0.'));
+      return;
+    }
     setSaving(true);
     setError('');
+    setAddError('');
     try {
-      await api.post('/inventory', { ...form, quantity: Number(form.quantity) });
+      await api.post('/inventory', { ...form, quantity: qty });
       setShowAddModal(false);
       setForm(emptyForm);
       loadInventory();
     } catch (err) {
-      setError(err.message);
+      setAddError(err.message);
     } finally {
       setSaving(false);
     }
@@ -276,7 +283,7 @@ export default function InventoryManagement() {
           </button>
 
           {/* Add Item */}
-          <button style={buttonPrimary} onClick={() => { setForm(emptyForm); setShowAddModal(true); }}>
+          <button style={buttonPrimary} onClick={() => { setForm(emptyForm); setAddError(''); setShowAddModal(true); }}>
             <Plus size={16} style={{ marginRight: '6px' }} /> Add Item
           </button>
         </div>
@@ -654,6 +661,11 @@ export default function InventoryManagement() {
             </div>
 
             <form onSubmit={handleCreate}>
+              {addError && (
+                <div style={{ padding: '10px 12px', backgroundColor: colors.dangerGlow, border: '1px solid rgba(239,68,68,0.3)', borderRadius: '8px', color: colors.danger, fontSize: '12px', marginBottom: '12px', fontWeight: 600 }}>
+                  ⚠️ {addError}
+                </div>
+              )}
               <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Item Name")} *</label>
               <input style={inputStyle} name="name" placeholder={t("e.g. Paracetamol, Rice")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
 
@@ -669,7 +681,34 @@ export default function InventoryManagement() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Initial Quantity")} *</label>
-                  <input type="number" style={inputStyle} name="quantity" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} required />
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    style={inputStyle}
+                    name="quantity"
+                    placeholder="e.g. 10"
+                    value={form.quantity}
+                    onKeyDown={(e) => {
+                      if (['-', '+', 'e', 'E', '.'].includes(e.key)) e.preventDefault();
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '') {
+                        setAddError('');
+                        setForm({ ...form, quantity: '' });
+                        return;
+                      }
+                      const num = Number(val);
+                      if (isNaN(num) || num <= 0) {
+                        setAddError(t('Initial quantity must be greater than 0.'));
+                        return;
+                      }
+                      setAddError('');
+                      setForm({ ...form, quantity: val });
+                    }}
+                    required
+                  />
                 </div>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>{t("Unit")} *</label>

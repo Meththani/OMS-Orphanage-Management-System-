@@ -1,6 +1,21 @@
 const Donor = require('../models/Donor');
 
-const generateDonorID = () => `DON-${Date.now()}`;
+// Helper: generate a unique sequential primary ID like DON-2026-001
+const generateDonorID = async () => {
+  const year = new Date().getFullYear();
+  const prefix = `DON-${year}-`;
+  const existing = await Donor.find({ donorID: new RegExp(`^${prefix}\\d+$`) }).select('donorID');
+
+  let maxSeq = 0;
+  for (const d of existing) {
+    const parts = d.donorID.split('-');
+    const num = parseInt(parts[parts.length - 1], 10);
+    if (!isNaN(num) && num > maxSeq) maxSeq = num;
+  }
+  return `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+};
+
+exports.generateDonorID = generateDonorID;
 
 // GET /api/donors
 exports.getAllDonors = async (req, res) => {
@@ -31,8 +46,10 @@ exports.createDonor = async (req, res) => {
       return res.status(400).json({ status: 'fail', message: 'Missing required donor fields.' });
     }
 
+    const donorID = await generateDonorID();
+
     const donor = await Donor.create({
-      donorID: generateDonorID(),
+      donorID,
       name,
       contactDetails,
       email,

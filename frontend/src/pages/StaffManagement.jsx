@@ -132,8 +132,15 @@ export default function StaffManagement() {
     }
 
     if (name === 'DOB') {
+      const todayStr = (() => {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      })();
       setForm({ ...form, DOB: value });
-      setFieldErrors((prev) => ({ ...prev, DOB: '' }));
+      setFieldErrors((prev) => ({
+        ...prev,
+        DOB: value && value > todayStr ? t('Date of birth cannot be in the future.') : '',
+      }));
       return;
     }
 
@@ -196,8 +203,15 @@ export default function StaffManagement() {
       newErrors.nic = 'NIC cannot exceed 12 characters.';
       hasError = true;
     }
+    const todayStr = (() => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    })();
     if (!form.DOB) {
       newErrors.DOB = 'Date of birth is required.';
+      hasError = true;
+    } else if (form.DOB > todayStr) {
+      newErrors.DOB = t('Date of birth cannot be in the future.');
       hasError = true;
     }
     if (!isEditing && form.password !== form.confirmPassword) {
@@ -700,7 +714,18 @@ export default function StaffManagement() {
 
               {/* Date of Birth */}
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: colors.textSecondary, marginBottom: '6px', marginTop: '12px' }}>{t("Date of Birth")} <span style={{ color: '#ef4444' }}>*</span></label>
-              <input type="date" style={inputStyle} name="DOB" value={form.DOB} onChange={handleChange} required />
+              <input
+                type="date"
+                style={inputStyle}
+                name="DOB"
+                max={(() => {
+                  const d = new Date();
+                  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                })()}
+                value={form.DOB}
+                onChange={handleChange}
+                required
+              />
               {fieldErrors.DOB && <div style={errorMsgStyle}>⚠️ {fieldErrors.DOB}</div>}
 
               <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', marginTop: '18px' }}>

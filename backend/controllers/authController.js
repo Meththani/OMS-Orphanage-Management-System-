@@ -64,10 +64,25 @@ exports.login = async (req, res) => {
   }
 };
 
+const isFutureDOB = (dobVal) => {
+  if (!dobVal) return false;
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (typeof dobVal === 'string' && /^\d{4}-\d{2}-\d{2}/.test(dobVal)) {
+    return dobVal.slice(0, 10) > todayStr;
+  }
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  return new Date(dobVal) > endOfToday;
+};
+
 // POST /api/auth/register — admin only (enforced in authRoutes.js)
 exports.register = async (req, res) => {
   try {
     const { name, DOB, username, email, password, role, contactDetails, nic, jobRole, department } = req.body;
+
+    if (DOB && isFutureDOB(DOB)) {
+      return res.status(400).json({ status: 'fail', message: 'Date of birth cannot be in the future.' });
+    }
 
     if (!['admin', 'staff', 'accountant', 'donor'].includes(role)) {
       return res.status(400).json({ status: 'fail', message: 'Invalid role.' });

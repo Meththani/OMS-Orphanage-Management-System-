@@ -32,8 +32,12 @@ exports.getInventory = async (req, res) => {
 exports.createInventoryItem = async (req, res) => {
   try {
     const { name, category, quantity, unit } = req.body;
-    if (!name || !category || quantity === undefined || !unit) {
+    if (!name || !category || quantity === undefined || quantity === '' || !unit) {
       return res.status(400).json({ status: 'fail', message: 'Missing inventory fields.' });
+    }
+    const qty = Number(quantity);
+    if (isNaN(qty) || qty <= 0) {
+      return res.status(400).json({ status: 'fail', message: 'Initial quantity must be greater than 0.' });
     }
 
     const itemNumber = await generateItemNumber();
@@ -42,7 +46,7 @@ exports.createInventoryItem = async (req, res) => {
       itemNumber,
       name,
       category,
-      quantity,
+      quantity: qty,
       unit,
     });
 

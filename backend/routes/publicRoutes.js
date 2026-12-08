@@ -11,6 +11,7 @@ const BankAccount = require('../models/BankAccount');
 const Income = require('../models/Income');
 const Child = require('../models/Child');
 const InventoryItem = require('../models/InventoryItem');
+const { generateDonorID } = require('../controllers/donorController');
 const {
   ORPHANAGE_NAME,
   sendSMS,
@@ -41,7 +42,7 @@ router.post('/create-checkout-session', async (req, res) => {
         let donor = await Donor.findOne({ email: email.toLowerCase() });
         if (!donor) {
           donor = await Donor.create({
-            donorID: generateID('DON'),
+            donorID: await generateDonorID(),
             name,
             email: email.toLowerCase(),
             contactDetails: contactDetails || 'N/A',
@@ -199,7 +200,7 @@ router.post('/create-meal-checkout-session', async (req, res) => {
       let donor = await Donor.findOne({ email: email.toLowerCase() });
       if (!donor) {
         donor = await Donor.create({
-          donorID: generateID('DON'),
+          donorID: await generateDonorID(),
           name,
           email: email.toLowerCase(),
           contactDetails: contactDetails || 'N/A',
@@ -365,7 +366,7 @@ router.post('/confirm-checkout-session', async (req, res) => {
     let donor = await Donor.findOne({ email: email.toLowerCase() });
     if (!donor) {
       donor = await Donor.create({
-        donorID: generateID('DON'),
+        donorID: await generateDonorID(),
         name,
         email: email.toLowerCase(),
         contactDetails,
@@ -546,7 +547,7 @@ router.post('/stripe-webhook', async (req, res) => {
       let donor = await Donor.findOne({ email: email.toLowerCase() });
       if (!donor) {
         donor = await Donor.create({
-          donorID: generateID('DON'),
+          donorID: await generateDonorID(),
           name,
           email: email.toLowerCase(),
           contactDetails,
@@ -706,7 +707,7 @@ router.post('/donate-cash', async (req, res) => {
     let donor = await Donor.findOne({ email: email.toLowerCase() });
     if (!donor) {
       donor = await Donor.create({
-        donorID: generateID('DON'),
+        donorID: await generateDonorID(),
         name,
         email: email.toLowerCase(),
         contactDetails: contactDetails || 'N/A',
@@ -854,7 +855,7 @@ router.post('/book-meal', async (req, res) => {
     let donor = await Donor.findOne({ email: email.toLowerCase() });
     if (!donor) {
       donor = await Donor.create({
-        donorID: generateID('DON'),
+        donorID: await generateDonorID(),
         name,
         email: email.toLowerCase(),
         contactDetails: contactDetails || 'N/A',
