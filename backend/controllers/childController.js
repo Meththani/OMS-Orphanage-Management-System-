@@ -24,6 +24,18 @@ const generateChildID = async () => {
   return `${prefix}${String(seq).padStart(3, '0')}`;
 };
 
+// Helper: check if DOB is a future calendar date
+const isFutureDOB = (dobVal) => {
+  if (!dobVal) return false;
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (typeof dobVal === 'string' && /^\d{4}-\d{2}-\d{2}/.test(dobVal)) {
+    return dobVal.slice(0, 10) > todayStr;
+  }
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  return new Date(dobVal) > endOfToday;
+};
+
 // Helper: build estimated DOB from age in years (0-18)
 const dobFromEstimatedAge = (estimatedAge) => {
   const ageNum = Number(estimatedAge);
@@ -47,6 +59,12 @@ exports.createChild = async (req, res) => {
 
     // [VIVA] Age Validation Rule: change 18 here (and in updateChild + ChildrenManagement.jsx) if max age changes
     if (payload.DOB) {
+      if (isFutureDOB(payload.DOB)) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Date of birth cannot be in the future.',
+        });
+      }
       const birthYear = new Date(payload.DOB).getFullYear();
       const currentYear = new Date().getFullYear();
       const age = currentYear - birthYear;
@@ -124,6 +142,12 @@ exports.updateChild = async (req, res) => {
 
     // [VIVA] Age Validation Rule: change 18 here (and in updateChild + ChildrenManagement.jsx) if max age changes
     if (payload.DOB) {
+      if (isFutureDOB(payload.DOB)) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Date of birth cannot be in the future.',
+        });
+      }
       const birthYear = new Date(payload.DOB).getFullYear();
       const currentYear = new Date().getFullYear();
       const age = currentYear - birthYear;

@@ -21,6 +21,17 @@ exports.getStaff = async (req, res) => {
   }
 };
 
+const isFutureDOB = (dobVal) => {
+  if (!dobVal) return false;
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (typeof dobVal === 'string' && /^\d{4}-\d{2}-\d{2}/.test(dobVal)) {
+    return dobVal.slice(0, 10) > todayStr;
+  }
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  return new Date(dobVal) > endOfToday;
+};
+
 // PATCH /api/staff/:id
 // Password and role are deliberately excluded here — changing them goes
 // through dedicated, more tightly-guarded flows (password reset, role
@@ -29,6 +40,10 @@ exports.getStaff = async (req, res) => {
 exports.updateStaff = async (req, res) => {
   try {
     const body = { ...req.body };
+
+    if (body.DOB && isFutureDOB(body.DOB)) {
+      return res.status(400).json({ status: 'fail', message: 'Date of birth cannot be in the future.' });
+    }
 
     if (body.contactDetails !== undefined) {
       if (!/^\d{10}$/.test(body.contactDetails)) {

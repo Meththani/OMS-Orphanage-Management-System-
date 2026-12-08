@@ -15,6 +15,11 @@ import { Edit2, Trash2, ShieldAlert, Heart, Calendar, Plus, X, Camera, Upload, F
 import ModalCloseButton from '../components/ModalCloseButton';
 import { exportChildrenToExcel } from '../utils/excelExport';
 
+const getTodayStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
 const emptyForm = {
   childID: '', name: '', isNameUnknown: false, DOB: '', isDobEstimated: false,
   estimatedAge: '', gender: 'male', admissionDate: '', temporaryNotes: '',
@@ -141,16 +146,22 @@ export default function ChildrenManagement() {
     const { name, value } = e.target;
     if (name === 'DOB') {
       if (value) {
-        const birthYear = new Date(value).getFullYear();
-        const currentYear = new Date().getFullYear();
-        const age = currentYear - birthYear;
-        if (age > 18) {
-          const msg = `Cannot register children older than 18 years (calculated age: ${age} years based on birth year ${birthYear}).`;
+        if (value > getTodayStr()) {
+          const msg = t('Date of birth cannot be in the future.');
           setDobError(msg);
           setModalError(msg);
         } else {
-          setDobError('');
-          setModalError('');
+          const birthYear = new Date(value).getFullYear();
+          const currentYear = new Date().getFullYear();
+          const age = currentYear - birthYear;
+          if (age > 18) {
+            const msg = `Cannot register children older than 18 years (calculated age: ${age} years based on birth year ${birthYear}).`;
+            setDobError(msg);
+            setModalError(msg);
+          } else {
+            setDobError('');
+            setModalError('');
+          }
         }
       } else {
         setDobError('');
@@ -172,6 +183,13 @@ export default function ChildrenManagement() {
     setModalError('');
 
     if (form.DOB) {
+      if (form.DOB > getTodayStr()) {
+        const msg = t('Date of birth cannot be in the future.');
+        setModalError(msg);
+        setDobError(msg);
+        setSaving(false);
+        return;
+      }
       const birthYear = new Date(form.DOB).getFullYear();
       const currentYear = new Date().getFullYear();
       const age = currentYear - birthYear;
@@ -664,6 +682,7 @@ export default function ChildrenManagement() {
                 }}
                 name="DOB"
                 type="date"
+                max={getTodayStr()}
                 value={form.DOB}
                 onChange={handleChange}
                 required={!form.isNameUnknown}

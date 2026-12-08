@@ -5,7 +5,7 @@ import {
   colors, cardStyle, buttonPrimary, buttonSecondary,
   inputStyle, selectStyle, tableStyle, thStyle, tdStyle, modalOverlay, modalBox,
 } from '../styles';
-import { Users, Plus, Edit2 } from 'lucide-react';
+import { Users, Plus, Edit2, Hash } from 'lucide-react';
 import ModalCloseButton from '../components/ModalCloseButton';
 
 const emptyForm = {
@@ -24,6 +24,7 @@ export default function DonorManagement() {
   const [showModal, setShowModal] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [editingDonorID, setEditingDonorID] = useState('');
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
 
@@ -44,10 +45,26 @@ export default function DonorManagement() {
     loadDonors();
   }, []);
 
+  const getNextDonorIDPreview = () => {
+    const year = new Date().getFullYear();
+    const prefix = `DON-${year}-`;
+    const pattern = new RegExp(`^${prefix}\\d+$`);
+    let maxSeq = 0;
+    donors.forEach((d) => {
+      if (d.donorID && pattern.test(d.donorID)) {
+        const parts = d.donorID.split('-');
+        const num = parseInt(parts[parts.length - 1], 10);
+        if (!isNaN(num) && num > maxSeq) maxSeq = num;
+      }
+    });
+    return `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+  };
+
   const openAddModal = () => {
     setForm(emptyForm);
     setIsEditing(false);
     setEditingId(null);
+    setEditingDonorID('');
     setError('');
     setShowModal(true);
   };
@@ -62,6 +79,7 @@ export default function DonorManagement() {
     });
     setIsEditing(true);
     setEditingId(donor._id);
+    setEditingDonorID(donor.donorID || '');
     setError('');
     setShowModal(true);
   };
@@ -70,6 +88,7 @@ export default function DonorManagement() {
     setShowModal(false);
     setIsEditing(false);
     setEditingId(null);
+    setEditingDonorID('');
     setForm(emptyForm);
   };
 
@@ -218,6 +237,31 @@ export default function DonorManagement() {
               </h2>
               <ModalCloseButton onClick={closeModal} />
             </div>
+
+            {!isEditing ? (
+              <div style={{
+                display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 14px',
+                borderRadius: '10px', marginBottom: '16px', backgroundColor: colors.primaryGlow,
+                border: `1px solid ${colors.primary}40`,
+              }}>
+                <Hash size={18} color={colors.primary} />
+                <div>
+                  <div style={{ fontSize: '11px', color: colors.textMuted, marginBottom: '2px' }}>{t("Auto-Generated Donor ID")}</div>
+                  <div style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '16px', color: colors.primary, letterSpacing: '0.05em' }}>
+                    {getNextDonorIDPreview()}
+                  </div>
+                </div>
+                <div style={{ marginLeft: 'auto', fontSize: '11px', color: colors.textMuted, textAlign: 'right' }}>{t("Assigned on save")}</div>
+              </div>
+            ) : (
+              <>
+                <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>
+                  {t("Donor ID")}
+                </label>
+                <input style={{ ...inputStyle, fontFamily: 'monospace', fontWeight: 600 }} value={editingDonorID} disabled />
+              </>
+            )}
+
             <form onSubmit={handleSubmit}>
               <label style={{ display: 'block', fontSize: '12px', color: colors.textMuted, marginBottom: '6px' }}>
                 {t("Name")} <span style={{ color: '#ef4444' }}>*</span>

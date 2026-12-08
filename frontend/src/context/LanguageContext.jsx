@@ -1489,6 +1489,11 @@ const translations = {
 
   // ── Public Website – Community section ───────────────────────────────
   "Work together with donors, volunteers, and well-wishers to support the children's everyday needs.": "පරිත්‍යාගශීලීන්, ස්වේච්ඡා සේවකයින් සහ මිත්‍රත්වය ඇත්තන් සමඟ ළමයින්ගේ දෛනික අවශ්‍යතා සඳහා සහාය දෙන්න.",
+
+  // ── Validation & Auto-ID Strings ──────────────────────────────────────
+  "Date of birth cannot be in the future.": "උපන් දිනය අනාගත දිනයක් විය නොහැක.",
+  "Initial quantity must be greater than 0.": "ආරම්භක ප්‍රමාණය 0 ට වඩා වැඩි විය යුතුය.",
+  "Auto-Generated Donor ID": "ස්වයංක්‍රීයව ජනනය වන පරිත්‍යාගශීලි අංකය",
 };
 
 export function LanguageProvider({ children }) {

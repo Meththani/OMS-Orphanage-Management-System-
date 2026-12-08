@@ -10,6 +10,7 @@ const Donor = require('../models/Donor');
 const BankAccount = require('../models/BankAccount');
 const Income = require('../models/Income');
 const Expense = require('../models/Expense');
+const { generateDonorID } = require('./donorController');
 const { sendSMS, buildMealSmsText, buildDonationStatusSmsText } = require('../services/smsService');
 
 const generateDonationID = () => `DON-${Date.now()}`;
@@ -27,8 +28,9 @@ const resolveOrCreateDonor = async ({ donorID, donorName, type }) => {
     });
   }
   if (!donor && searchName) {
+    const donorID = await generateDonorID();
     donor = await Donor.create({
-      donorID: `DON-${Date.now()}`,
+      donorID,
       name: searchName,
       email: `${searchName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'donor'}@donor.orphanage.org`,
       contactDetails: 'N/A',
